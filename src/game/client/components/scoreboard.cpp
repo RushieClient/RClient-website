@@ -29,7 +29,6 @@
 
 // Horizontal spacing of the scoreboard contents, both to its edges and between columns
 static constexpr float MARGIN = 10.0f;
-static constexpr const char *SCOREBOARD_CURSOR_BIND_NAME = "toggle_scoreboard_cursor";
 static constexpr float ROUNDING = 7.5f;
 static constexpr ColorRGBA BACKGROUND_COLOR(0.0f, 0.0f, 0.0f, 0.5f);
 
@@ -117,7 +116,7 @@ void CScoreboard::ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pU
 void CScoreboard::OnConsoleInit()
 {
 	Console()->Register("+scoreboard", "", CFGFLAG_CLIENT, ConKeyScoreboard, this, "Show scoreboard");
-	Console()->Register(SCOREBOARD_CURSOR_BIND_NAME, "", CFGFLAG_CLIENT, ConToggleScoreboardCursor, this, "Toggle scoreboard cursor");
+	Console()->Register("toggle_scoreboard_cursor", "", CFGFLAG_CLIENT, ConToggleScoreboardCursor, this, "Toggle scoreboard cursor");
 }
 
 void CScoreboard::OnInit()
@@ -910,6 +909,12 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 						case CUSTOM_CLIENT_ID_BESTCLIENT:
 							MTexture = IMAGE_RCBCICON;
 							break;
+						case CUSTOM_CLIENT_ID_BESTCLIENT_FAKE:
+							MTexture = IMAGE_RCBCICONFAKE;
+							break;
+						case CUSTOM_CLIENT_ID_BESTCLIENT_LIGHT:
+							MTexture = IMAGE_RCBCICONLIGHT;
+							break;
 						default:
 							break;
 						}
@@ -1001,7 +1006,7 @@ void CScoreboard::RenderMouseHint(CUIRect MouseHint)
 	constexpr float KeycapRadius = 3.5f;
 
 	char aKey[64];
-	GameClient()->m_Binds.GetKey(SCOREBOARD_CURSOR_BIND_NAME, aKey, sizeof(aKey));
+	GameClient()->m_Binds.GetKey("toggle_scoreboard_cursor", aKey, sizeof(aKey));
 
 	char aHint[128];
 	if(!aKey[0])
@@ -1014,7 +1019,7 @@ void CScoreboard::RenderMouseHint(CUIRect MouseHint)
 	}
 
 	const bool HasKeycap = aKey[0] != '\0';
-	const char *pChipText = HasKeycap ? aKey : SCOREBOARD_CURSOR_BIND_NAME;
+	const char *pChipText = HasKeycap ? aKey : "toggle_scoreboard_cursor";
 	const float TextWidth = TextRender()->TextWidth(FontSize, aHint, -1);
 	const float ChipWidth = TextRender()->TextWidth(FontSize, pChipText, -1) + 2 * KeycapPaddingX;
 	const float ContentWidth = ChipWidth + TextKeycapGap + TextWidth;
@@ -1411,19 +1416,20 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, Client.m_Foe, &Action, BUTTONFLAG_LEFT, ActionCorners))
+		const bool IsExactFoe = pScoreboard->GameClient()->Foes()->IsFriend(Client.m_aName, Client.m_aClan, true);
+		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, IsExactFoe, &Action, BUTTONFLAG_LEFT, ActionCorners))
 		{
-			if(Client.m_Foe)
-				pScoreboard->GameClient()->Client()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
+			if(IsExactFoe)
+				pScoreboard->GameClient()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
 			else
-				pScoreboard->GameClient()->Client()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
+				pScoreboard->GameClient()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
 		}
-		pScoreboard->Ui()->DoToolTip(&pPopupContext->m_MuteAction, &Action, Client.m_Foe ? Localize("Unmute") : Localize("Mute"));
+		pScoreboard->Ui()->DoToolTip(&pPopupContext->m_MuteAction, &Action, IsExactFoe ? Localize("Unmute") : Localize("Mute"));
 
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
-		const char *EmoticonActionIcon = Client.m_EmoticonIgnore ? FontIcon::COMMENT_SLASH : FontIcon::COMMENT;
+		const char *EmoticonActionIcon = Client.m_EmoticonIgnore ? FontIcon::RC_FACE_MEH_BLANK : FontIcon::RC_FACE_SMILE;
 		if(pUi->DoButton_FontIcon(&pPopupContext->m_EmoticonAction, EmoticonActionIcon, Client.m_EmoticonIgnore, &Action, BUTTONFLAG_LEFT, ActionCorners))
 		{
 			Client.m_EmoticonIgnore ^= 1;
@@ -1609,7 +1615,7 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		pScoreboard->Console()->ExecuteLine(aSwapBuf, IConsole::CLIENT_ID_UNSPECIFIED);
 	}
 
-	if(!pPopupContext->m_IsLocal)
+	if(g_Config.m_RcVoiceEnable && !pPopupContext->m_IsLocal)
 	{
 		auto &Voice = pScoreboard->GameClient()->m_RcVoiceChat;
 		const auto Settings = Voice.UserSettings(Client.m_aName);

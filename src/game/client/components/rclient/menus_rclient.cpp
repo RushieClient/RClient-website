@@ -1193,8 +1193,6 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	Column.HSplitTop(HeadlineHeight, &Label, &Column);
 	Ui()->DoLabel(&Label, RCLocalize("Nameplates", "RClient"), HeadlineFontSize, TEXTALIGN_MC);
 	Column.HSplitTop(MarginSmall, nullptr, &Column);
-	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcNamePlatesVoice, RCLocalize("Show voice headphones", "RClient"), &g_Config.m_RcNamePlatesVoice, &Column, LineSize);
-	Column.HSplitTop(MarginSmall, nullptr, &Column);
 
 	{
 		enum
@@ -1476,6 +1474,7 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	static int s_HeartSizeHudId = 0;
 	Ui()->DoScrollbarOption(&s_HeartSizeHudId, &g_Config.m_RcSizeOfHeart, &Button, RCLocalize("Heart size", "RClient"), 0, 200, &CUi::ms_LinearScrollbarScale, 0);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcShowhudVotingPercent, RCLocalize("Show percent in vote", "RClient"), &g_Config.m_RcShowhudVotingPercent, &Column, LineSize);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcShowhudTimerCentisecs, RCLocalize("Show centiseconds in game timer", "RClient"), &g_Config.m_RcShowhudTimerCentisecs, &Column, LineSize);
 	Column.HSplitTop(LineSize, &Button, &Column);
 	static CButtonContainer s_ReaderButtonHudEditor, s_ClearButtonHudEditor, s_OpenHudEditor;
 	int SOpenRcHudEditor = GameClient()->m_RcHudEditor.IsActive();
@@ -1514,6 +1513,17 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	Column.HSplitTop(Margin, &Label, &Column);
 	Ui()->DoLabel(&Label, RCLocalize("Full ai vibecoded", "RClient"), Margin, TEXTALIGN_MC);
 	Column.HSplitTop(MarginSmall, nullptr, &Column);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceEnable, RCLocalize("Enable voice chat", "RClient"), &g_Config.m_RcVoiceEnable, &Column, LineSize);
+	// Keep connection and player controls at the same position on every tab.
+	const float VoiceTabContentHeight = MarginSmall + std::max({
+		TabHeightCheckBox(8) + TabHeightRadioMenu(2) + TabHeightLine(2) + MarginSmall,
+		TabHeightLine(4) + TabHeightCheckBox(3) + TabHeightRadioMenu() + TabHeightKeyReader(),
+		TabHeightLine() + TabHeightKeyReader(2),
+		TabHeightLine(11) + TabHeightRadioMenu() + MarginSmall + 14.0f,
+		TabHeightLine(7) + MarginSmall,
+		TabHeightEditBox() + TabHeightCheckBox() + TabHeightLine(3),
+	});
+	if(g_Config.m_RcVoiceEnable)
 	{
 		enum
 		{
@@ -1546,15 +1556,6 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 		Column.HSplitTop(MarginSmall, nullptr, &Column);
 
 		const int SubTab = s_aCurVoiceSubTabs[s_CurVoiceTab];
-		// Keep connection and player controls at the same position on every tab.
-		const float MBiggestTab = MarginSmall + std::max({
-								TabHeightCheckBox(6) + TabHeightRadioMenu(2) + TabHeightLine(2) + MarginSmall,
-								TabHeightLine(3) + TabHeightCheckBox(3),
-								TabHeightLine(3) + TabHeightKeyReader(3),
-								TabHeightLine(9) + MarginSmall + 14.0f,
-								TabHeightLine(7) + MarginSmall,
-								TabHeightEditBox() + TabHeightCheckBox() + TabHeightLine(3),
-							});
 		static std::vector<CRCVoiceChat::SDevice> s_avDevices[2];
 		static CUi::SDropDownState s_aDeviceStates[2];
 		static CScrollRegion s_aDeviceScrollRegions[2];
@@ -1602,9 +1603,28 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 				Ui()->DoScrollbarOption(&g_Config.m_RcVoiceVolume, &g_Config.m_RcVoiceVolume, &Button, RCLocalize("Headphone volume (%)", "RClient"), 0, 400, &CUi::ms_LinearScrollbarScale, 0);
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceMuted, RCLocalize("Mute my microphone", "RClient"), &g_Config.m_RcVoiceMuted, &Column, LineSize);
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceDeafened, RCLocalize("Mute headphones", "RClient"), &g_Config.m_RcVoiceDeafened, &Column, LineSize);
+				static std::vector<CButtonContainer> s_vVoiceModes(2);
+				DoLine_RadioMenu(Column, RCLocalize("Microphone mode", "RClient"), s_vVoiceModes,
+					{"PTT", RCLocalize("Voice activation", "RClient")}, {0, 1}, g_Config.m_RcVoiceActivation);
+				if(g_Config.m_RcVoiceActivation)
+				{
+					Column.HSplitTop(TabHeightKeyReader(), nullptr, &Column);
+					Column.HSplitTop(LineSize, &Button, &Column);
+					Ui()->DoScrollbarOption(&g_Config.m_RcVoiceActivationThreshold, &g_Config.m_RcVoiceActivationThreshold, &Button, RCLocalize("Activation threshold", "RClient"), -60, -1, &CUi::ms_LinearScrollbarScale, 0, " dBFS");
+					Ui()->DoToolTip(&g_Config.m_RcVoiceActivationThreshold, &Button, RCLocalize("Lower the threshold to pick up quieter speech. Use the microphone test in Devices to check the level.", "RClient"));
+				}
+				else
+				{
+					static CButtonContainer s_PttBindReader, s_PttBindClearButton;
+					DoLine_KeyReader(Column, s_PttBindReader, s_PttBindClearButton, RCLocalize("Talk (hold)", "RClient"), "+rc_voice_ptt");
+					Column.HSplitTop(LineSize, &Button, &Column);
+					Ui()->DoScrollbarOption(&g_Config.m_RcVoicePttReleaseDelay, &g_Config.m_RcVoicePttReleaseDelay, &Button, RCLocalize("PTT release delay (ms)", "RClient"), 0, 1000, &CUi::ms_LinearScrollbarScale, 0);
+					Ui()->DoToolTip(&g_Config.m_RcVoicePttReleaseDelay, &Button, RCLocalize("Keep sending briefly after releasing the talk key to preserve word endings. 0 disables the delay.", "RClient"));
+				}
 			}
 			else if(SubTab == 1)
 			{
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcNamePlatesVoice, RCLocalize("Show voice headphones in nameplates", "RClient"), &g_Config.m_RcNamePlatesVoice, &Column, LineSize);
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceIndicator, RCLocalize("Show voice indicator", "RClient"), &g_Config.m_RcVoiceIndicator, &Column, LineSize);
 				if(g_Config.m_RcVoiceIndicator)
 				{
@@ -1620,6 +1640,7 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 					static std::vector<CButtonContainer> s_vVoiceOverlayModes(2);
 					DoLine_RadioMenu(Column, RCLocalize("Show players", "RClient"), s_vVoiceOverlayModes,
 						{RCLocalize("Speaking", "RClient"), RCLocalize("Connected", "RClient")}, {0, 1}, g_Config.m_RcVoiceOverlayMode);
+					DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceOverlayFilter, RCLocalize("Hide inaudible players", "RClient"), &g_Config.m_RcVoiceOverlayFilter, &Column, LineSize);
 					DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceOverlayMuted, RCLocalize("Show players muted by me", "RClient"), &g_Config.m_RcVoiceOverlayMuted, &Column, LineSize);
 					DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceOverlaySkin, RCLocalize("Show player skins", "RClient"), &g_Config.m_RcVoiceOverlaySkin, &Column, LineSize);
 					DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceOverlayDirection, RCLocalize("Show player direction", "RClient"), &g_Config.m_RcVoiceOverlayDirection, &Column, LineSize);
@@ -1632,13 +1653,9 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			}
 			else
 			{
-				static CButtonContainer s_aVoiceBindReaders[3], s_aVoiceBindClearButtons[3];
-				DoLine_KeyReader(Column, s_aVoiceBindReaders[0], s_aVoiceBindClearButtons[0], RCLocalize("Talk (hold)", "RClient"), "+rc_voice_ptt");
-				DoLine_KeyReader(Column, s_aVoiceBindReaders[1], s_aVoiceBindClearButtons[1], RCLocalize("Mic mute", "RClient"), "rc_voice_toggle_mute");
-				DoLine_KeyReader(Column, s_aVoiceBindReaders[2], s_aVoiceBindClearButtons[2], RCLocalize("Incoming voice mute", "RClient"), "rc_voice_toggle_deafen");
-				Column.HSplitTop(LineSize, &Button, &Column);
-				Ui()->DoScrollbarOption(&g_Config.m_RcVoicePttReleaseDelay, &g_Config.m_RcVoicePttReleaseDelay, &Button, RCLocalize("PTT release delay (ms)", "RClient"), 0, 1000, &CUi::ms_LinearScrollbarScale, 0);
-				Ui()->DoToolTip(&g_Config.m_RcVoicePttReleaseDelay, &Button, RCLocalize("Keep sending briefly after releasing the talk key to preserve word endings. 0 disables the delay.", "RClient"));
+				static CButtonContainer s_aVoiceBindReaders[2], s_aVoiceBindClearButtons[2];
+				DoLine_KeyReader(Column, s_aVoiceBindReaders[0], s_aVoiceBindClearButtons[0], RCLocalize("Mic mute", "RClient"), "rc_voice_toggle_mute");
+				DoLine_KeyReader(Column, s_aVoiceBindReaders[1], s_aVoiceBindClearButtons[1], RCLocalize("Incoming voice mute", "RClient"), "rc_voice_toggle_deafen");
 			}
 		}
 		else if(s_CurVoiceTab == VOICE_TAB_DEVICES)
@@ -1661,6 +1678,30 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			Column.HSplitTop(LineSize, &Button, &Column);
 			Ui()->DoScrollbarOption(&g_Config.m_RcVoiceMicVolume, &g_Config.m_RcVoiceMicVolume, &Button, RCLocalize("Microphone volume (%)", "RClient"), 0, 300, &CUi::ms_LinearScrollbarScale, 0);
 			auto &Voice = GameClient()->m_RcVoiceChat;
+#ifdef CONF_RNNOISE
+			static std::vector<CButtonContainer> s_vNoiseSuppressionButtons(2);
+			DoLine_RadioMenu(Column, RCLocalize("Noise suppression", "RClient"), s_vNoiseSuppressionButtons,
+				{"WebRTC", "RNNoise"}, {0, 1}, g_Config.m_RcVoiceNoiseSuppression);
+#endif
+#ifdef CONF_LIVEKIT
+			Column.HSplitTop(LineSize, &Label, &Column);
+			const auto ActiveMode = Voice.ActiveNoiseSuppression();
+			if(ActiveMode != CRCVoiceChat::ENoiseSuppression::INACTIVE)
+			{
+				const char *pActiveMode = "WebRTC";
+				if(ActiveMode == CRCVoiceChat::ENoiseSuppression::RNNOISE)
+					pActiveMode = "RNNoise";
+				else if(ActiveMode == CRCVoiceChat::ENoiseSuppression::OFF)
+					pActiveMode = RCLocalize("Off", "RClient");
+				char aMode[64];
+				str_format(aMode, sizeof(aMode), RCLocalize("Active noise suppression: %s", "RClient"), pActiveMode);
+				Ui()->DoLabel(&Label, aMode, EditBoxFontSize, TEXTALIGN_ML);
+			}
+#ifndef CONF_RNNOISE
+			else
+				Ui()->DoLabel(&Label, RCLocalize("Noise suppression: WebRTC", "RClient"), EditBoxFontSize, TEXTALIGN_ML);
+#endif
+#endif
 			Voice.KeepMicrophoneTestVisible();
 			Column.HSplitTop(MarginSmall, nullptr, &Column);
 			Column.HSplitTop(LineSize, &Button, &Column);
@@ -1681,6 +1722,10 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 				static CButtonContainer s_ListenToMicrophone;
 				if(DoButton_CheckBox(&s_ListenToMicrophone, RCLocalize("Listen to yourself", "RClient"), Voice.MicrophoneTestListening(), &Button))
 					Voice.SetMicrophoneTestListening(!Voice.MicrophoneTestListening());
+				Column.HSplitTop(LineSize, &Button, &Column);
+				static CButtonContainer s_BypassNoiseSuppression;
+				if(DoButton_CheckBox(&s_BypassNoiseSuppression, RCLocalize("Bypass noise suppression for comparison", "RClient"), Voice.MicrophoneTestBypassNoiseSuppression(), &Button))
+					Voice.ToggleMicrophoneTestNoiseSuppressionBypass();
 			}
 			Column.HSplitTop(LineSize, &Label, &Column);
 			Ui()->DoLabel(&Label, RCLocalize("Microphone level", "RClient"), FontSize, TEXTALIGN_ML);
@@ -1690,9 +1735,16 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			const float Peak = Voice.MicrophoneTestLevel();
 			const float Level = Peak > 0.0f ? std::clamp((20.0f * std::log10(Peak) + 60.0f) / 60.0f, 0.0f, 1.0f) : 0.0f;
 			Meter.Margin(2.0f, &Fill);
+			CUIRect Threshold = Fill;
 			Fill.w *= Level;
 			if(Fill.w > 0.0f)
 				Fill.Draw(Peak >= 0.95f ? ColorRGBA(1.0f, 0.3f, 0.3f, 0.9f) : ColorRGBA(0.35f, 0.85f, 0.35f, 0.9f), IGraphics::CORNER_ALL, 2.0f);
+			if(Testing && g_Config.m_RcVoiceActivation)
+			{
+				Threshold.x += (Threshold.w - 2.0f) * (g_Config.m_RcVoiceActivationThreshold + 60.0f) / 60.0f;
+				Threshold.w = 2.0f;
+				Threshold.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.9f), IGraphics::CORNER_NONE, 0.0f);
+			}
 			Column.HSplitTop(LineSize, &Label, &Column);
 			Ui()->DoLabel(&Label, RCLocalize("Local playback only. Use headphones.", "RClient"), EditBoxFontSize, TEXTALIGN_ML);
 		}
@@ -1759,8 +1811,8 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			Column.HSplitTop(LineSize, &Label, &Column);
 			Ui()->DoLabel(&Label, RCLocalize("Room changes apply on next voice connection", "RClient"), EditBoxFontSize, TEXTALIGN_ML);
 		}
-		if(MBiggestTab > Column.y - MCurrentY)
-			Column.HSplitTop(MBiggestTab - (Column.y - MCurrentY), nullptr, &Column);
+		if(VoiceTabContentHeight > Column.y - MCurrentY)
+			Column.HSplitTop(VoiceTabContentHeight - (Column.y - MCurrentY), nullptr, &Column);
 
 		CRCVoiceChat &VoiceChat = GameClient()->m_RcVoiceChat;
 		Column.HSplitTop(MarginSmall, nullptr, &Column);
@@ -1769,12 +1821,12 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 		if(DoButton_Menu(&s_VoiceUsersButton, RCLocalize("Player volume and mute", "RClient"), 0, &Button))
 			m_VoiceUsersPage = true;
 
+		Column.HSplitTop(LineSize, &Label, &Column);
 		const std::string VoiceError = VoiceChat.LastError();
 		if(!VoiceError.empty())
 		{
 			char aError[128];
 			str_copy(aError, VoiceError.c_str(), 120);
-			Column.HSplitTop(LineSize, &Label, &Column);
 			TextRender()->TextColor(1.0f, 0.55f, 0.55f, 1.0f);
 			Ui()->DoLabel(&Label, aError, EditBoxFontSize, TEXTALIGN_ML);
 			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1795,6 +1847,11 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			else
 				VoiceChat.Connect();
 		}
+	}
+	else
+	{
+		// Reserve space for the tab bar, tab content, player button, error, and connect button.
+		Column.HSplitTop(VoiceTabContentHeight + TabHeightLine(4) + MarginSmall * 3.0f, nullptr, &Column);
 	}
 
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);

@@ -3,6 +3,10 @@ Dummy
 == Дамми
 
 [RClient]
+Has RClient players
+== Есть игроки с RClient
+
+[RClient]
 Position
 == Позиция
 
@@ -1074,6 +1078,18 @@ Microphone volume (%)
 == Громкость микрофона (%)
 
 [RClient]
+Noise suppression
+== Шумоподавление
+
+[RClient]
+Active noise suppression: %s
+== Активный шумодав: %s
+
+[RClient]
+Noise suppression: WebRTC
+== Шумоподавление: WebRTC
+
+[RClient]
 Refresh voice devices
 == Обновить список устройств
 
@@ -1324,6 +1340,22 @@ Mute headphones
 == Отключить звук в наушниках
 
 [RClient]
+Microphone mode
+== Режим микрофона
+
+[RClient]
+Voice activation
+== Активация по голосу
+
+[RClient]
+Activation threshold
+== Порог срабатывания
+
+[RClient]
+Lower the threshold to pick up quieter speech. Use the microphone test in Devices to check the level.
+== Снизьте порог, чтобы микрофон срабатывал на тихую речь. Уровень можно проверить тестом микрофона во вкладке «Устройства».
+
+[RClient]
 Show voice indicator
 == Показывать индикатор голоса
 
@@ -1406,6 +1438,10 @@ Start microphone test
 [RClient]
 Listen to yourself
 == Слушать себя
+
+[RClient]
+Bypass noise suppression for comparison
+== Отключить шумодав для сравнения
 
 [RClient]
 Microphone level

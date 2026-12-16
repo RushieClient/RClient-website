@@ -23,6 +23,7 @@ MACRO_CONFIG_INT(RcDeepFlyOnRMB, rc_deep_fly_on_rmb, 0, 0, 1, CFGFLAG_CLIENT | C
 MACRO_CONFIG_INT(RcUseRushieMasterServerMirrors, rc_use_rushie_master_server_mirrors, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use Rushie master server mirrors")
 MACRO_CONFIG_INT(RcUseBestClientMasterServerMirrors, rc_use_bestclient_master_server_mirrors, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use BestClient master server mirrors")
 MACRO_CONFIG_INT(RcFilterOnlyEmptyServers, rc_filter_only_empty_servers, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use master server mirrors")
+MACRO_CONFIG_INT(RcFilterRClient, rc_filter_rclient, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Filter out servers with no detected RClient users")
 MACRO_CONFIG_INT(RcShowFavoriteMapIcon, rc_show_favorite_map_icon, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show favorite map icons in the server list")
 
 // Chat Filter
@@ -74,6 +75,7 @@ MACRO_CONFIG_INT(RcShowhudSmallerHud, rc_showhud_smaller_hud, 1, 0, 1, CFGFLAG_C
 MACRO_CONFIG_INT(RcShowhudRampSpeedX, rc_showhud_ramp_speed_x, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show ramp speed x")
 MACRO_CONFIG_INT(RcShowhudAdvancedDummyActions, rc_showhud_advanced_dummy_actions, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show advanced ingame HUD (Dummy Actions)")
 MACRO_CONFIG_INT(RcShowhudVotingPercent, rc_showhud_voting_percent, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show percent in hud")
+MACRO_CONFIG_INT(RcShowhudTimerCentisecs, rc_showhud_timer_centisecs, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show centisecs in timer")
 
 // Nameplates
 MACRO_CONFIG_INT(RcNamePlatesVoice, rc_nameplates_voice, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show voice chat headphones in nameplates")
@@ -220,10 +222,11 @@ MACRO_CONFIG_COL(RcHookLinePlayerContinueColor, rc_hook_line_player_continue_col
 MACRO_CONFIG_INT(RcSendSpecPlPos, rc_send_spec_pl_pos, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Send player in spec pos")
 
 // Voice chat
+MACRO_CONFIG_INT(RcVoiceEnable, rc_voice_enable, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Enable voice chat, audio devices and voice indicators")
 MACRO_CONFIG_STR(RcVoiceTokenUrl, rc_voice_token_url, 256, "https://voice.rushie.qzz.io/token", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Voice server token endpoint URL")
 MACRO_CONFIG_INT(RcVoiceRoomMode, rc_voice_room_mode, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Voice room mode (0 - one room per server, 1 - custom room on server)")
 MACRO_CONFIG_STR(RcVoiceRoomName, rc_voice_room_name, 64, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Custom voice room name")
-MACRO_CONFIG_INT(RcVoiceAutoConnect, rc_voice_auto_connect, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto join voice chat on server connect")
+MACRO_CONFIG_INT(RcVoiceAutoConnect, rc_voice_auto_connect, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto join voice chat on server connect when voice chat is enabled")
 MACRO_CONFIG_STR(RcVoiceMicDevice, rc_voice_mic_device, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Microphone device id (empty = system default)")
 MACRO_CONFIG_STR(RcVoicePlayoutDevice, rc_voice_playout_device, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Speaker device id (empty = system default)")
 MACRO_CONFIG_INT(RcVoiceDebugHud, rc_voice_debug_hud, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show voice chat debug HUD")
@@ -231,6 +234,7 @@ MACRO_CONFIG_INT(RcVoiceIndicator, rc_voice_indicator, 1, 0, 1, CFGFLAG_CLIENT |
 MACRO_CONFIG_INT(RcVoiceStatus, rc_voice_show_status, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show voice connection status and ping next to the voice indicator")
 MACRO_CONFIG_INT(RcVoiceOverlay, rc_voice_overlay, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show voice participants on the left side of the screen")
 MACRO_CONFIG_INT(RcVoiceOverlayMode, rc_voice_overlay_mode, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Voice overlay: 0 - speaking participants, 1 - connected participants")
+MACRO_CONFIG_INT(RcVoiceOverlayFilter, rc_voice_overlay_filter, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Hide voice overlay participants whose playback is inaudible after mute, volume and distance settings")
 MACRO_CONFIG_INT(RcVoiceOverlayMuted, rc_voice_overlay_muted, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Include muted participants in the voice overlay and color them red")
 MACRO_CONFIG_INT(RcVoiceOverlaySkin, rc_voice_overlay_skin, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show player skins in the voice overlay")
 MACRO_CONFIG_INT(RcVoiceOverlayDirection, rc_voice_overlay_direction, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show direction to voice participants, or a circle when their position is unavailable")
@@ -239,6 +243,9 @@ MACRO_CONFIG_INT(RcVoiceOverlaySharedBackground, rc_voice_overlay_shared_backgro
 MACRO_CONFIG_INT(RcVoiceDeafened, rc_voice_deafened, 0, 0, 1, CFGFLAG_CLIENT, "Temporarily mute all incoming voice without changing volume or player settings")
 MACRO_CONFIG_INT(RcVoiceVolume, rc_voice_volume, 100, 0, 400, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Voice playback volume (%)")
 MACRO_CONFIG_INT(RcVoiceMicVolume, rc_voice_mic_volume, 100, 0, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Microphone volume after voice processing (%)")
+MACRO_CONFIG_INT(RcVoiceNoiseSuppression, rc_voice_noise_suppression, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Microphone noise suppression: 0 - WebRTC, 1 - RNNoise when available")
+MACRO_CONFIG_INT(RcVoiceActivation, rc_voice_activation, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Microphone transmission mode: 0 - push to talk, 1 - voice activation")
+MACRO_CONFIG_INT(RcVoiceActivationThreshold, rc_voice_activation_threshold, -35, -60, -1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Microphone peak level required for voice activation (dBFS)")
 MACRO_CONFIG_INT(RcVoicePttReleaseDelay, rc_voice_ptt_release_delay, 200, 0, 1000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Continue transmitting for this many milliseconds after releasing PTT")
 MACRO_CONFIG_INT(RcVoiceStereoWidth, rc_voice_stereo_width, 100, 0, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Voice stereo width (%, 0 = centered)")
 MACRO_CONFIG_INT(RcVoiceStereoRadius, rc_voice_stereo_radius, 25, 1, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Horizontal distance for full voice pan at 100% stereo width (tiles)")
