@@ -213,6 +213,11 @@ void CChat::ConEcho(IConsole::IResult *pResult, void *pUserData)
 	((CChat *)pUserData)->Echo(pResult->GetString(0));
 }
 
+void CChat::ConEchoConfig(IConsole::IResult *pResult, void *pUserData)
+{
+	((CChat *)pUserData)->EchoConfig(pResult->GetString(0));
+}
+
 void CChat::ConClearChat(IConsole::IResult *pResult, void *pUserData)
 {
 	((CChat *)pUserData)->ClearLines();
@@ -245,6 +250,21 @@ void CChat::Echo(const char *pString)
 	AddLine(CLIENT_MSG, 0, pString);
 }
 
+void CChat::EchoConfig(const char *pName)
+{
+	char aBuf[2048];
+	const SConfigVariable *pVariable = GameClient()->ConfigManager()->FindVariable(pName);
+	if(pVariable == nullptr)
+	{
+		str_format(aBuf, sizeof(aBuf), "Invalid config variable: %s", pName);
+	}
+	else
+	{
+		pVariable->SerializeHumanReadable(aBuf, sizeof(aBuf));
+	}
+	Echo(aBuf);
+}
+
 void CChat::OnConsoleInit()
 {
 	Console()->Register("say", "r[message]", CFGFLAG_CLIENT, ConSay, this, "Say in chat");
@@ -252,6 +272,7 @@ void CChat::OnConsoleInit()
 	Console()->Register("chat", "s['team'|'all'] ?r[message]", CFGFLAG_CLIENT, ConChat, this, "Enable chat with all/team mode");
 	Console()->Register("+show_chat", "", CFGFLAG_CLIENT, ConShowChat, this, "Show chat");
 	Console()->Register("echo", "r[message]", CFGFLAG_CLIENT | CFGFLAG_STORE, ConEcho, this, "Echo the text in chat window");
+	Console()->Register("echo_config", "r[config]", CFGFLAG_CLIENT | CFGFLAG_STORE, ConEchoConfig, this, "Echo the config value in chat window");
 	Console()->Register("clear_chat", "", CFGFLAG_CLIENT | CFGFLAG_STORE, ConClearChat, this, "Clear chat messages");
 }
 
@@ -335,12 +356,18 @@ bool CChat::OnInput(const IInput::CEvent &Event)
 			m_ServerCommandsNeedSorting = false;
 		}
 
+		const int Team = m_Mode == MODE_TEAM ? 1 : 0;
+		char aFixedCommand[MAX_CHAT_LENGTH];
+		const char *pLine = FixCommandLayout(m_Input.GetString(), aFixedCommand);
+
 		if(GameClient()->m_BindChat.ChatDoBinds(m_Input.GetString()))
 			; // Do nothing as bindchat was executed
 		else if(GameClient()->m_TClient.ChatDoSpecId(m_Input.GetString()))
 			; // Do nothing as specid was executed
+		else if(GameClient()->m_Translate.ChatDoTranslateOutgoing(Team, pLine))
+			; // Do nothing as outgoing translation was handled
 		else
-			SendChatQueued(m_Input.GetString());
+			SendChatQueued(pLine);
 		m_pHistoryEntry = nullptr;
 		m_EditingNewLine = true;
 		DisableMode();
@@ -1867,10 +1894,13 @@ void CChat::EnsureCoherentWidth() const
 
 // ----- send functions -----
 
-void CChat::SendChat(int Team, const char *pLine, bool LineTranslated)
+void CChat::SendChat(int Team, const char *pLine)
 {
 	// don't send empty messages
 	if(*str_utf8_skip_whitespaces(pLine) == '\0')
+		return;
+
+	if(GameClient()->m_RClient.ChatDoAntiUnSpec(pLine))
 		return;
 
 	m_LastChatSend = time();
@@ -1888,50 +1918,8 @@ void CChat::SendChat(int Team, const char *pLine, bool LineTranslated)
 	// send chat message
 	CNetMsg_Cl_Say Msg;
 	Msg.m_Team = Team;
-	if((str_startswith(pLine, ".") || str_startswith(pLine, "/")) && g_Config.m_RcCommandsFixLayout)
-	{
-		bool HaveCommand = false;
-		const char *OnlyCommand = GameClient()->m_RClient.FixLayoutLine(pLine) + 1;
-		if(!m_vServerCommands.empty())
-		{
-			for(auto &ServerCommand : m_vServerCommands)
-			{
-				if(str_startswith_nocase(OnlyCommand, ServerCommand.m_aName))
-				{
-					HaveCommand = true;
-					break;
-				}
-			}
-		}
-		if(HaveCommand)
-		{
-			char aBuf[256];
-			str_format(aBuf, sizeof(aBuf), "/%s", OnlyCommand);
-			Msg.m_pMessage = aBuf;
-		}
-		else
-			Msg.m_pMessage = pLine;
-	}
-	else
-		Msg.m_pMessage = pLine;
-
-	if((!str_comp(Msg.m_pMessage, "/spec") || !str_comp(Msg.m_pMessage, "/pause")) && GameClient()->m_RClient.AntiUnSpec())
-		return;
-
-	if((str_startswith(pLine, "/w ") || str_startswith(pLine, "/whisper ")) && !LineTranslated && g_Config.m_RcTranslateSend)
-	{
-		GameClient()->m_Translate.TranslateSend(pLine, 0, Team);
-		return;
-	}
-
-	if(str_startswith(pLine, ".") || str_startswith(pLine, "/") || !g_Config.m_RcTranslateSend || LineTranslated)
-	{
-		Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
-	}
-	else
-	{
-		GameClient()->m_Translate.TranslateSend(pLine, 0, Team);
-	}
+	Msg.m_pMessage = pLine;
+	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
 }
 
 void CChat::SendChatQueued(const char *pLine)
@@ -2081,12 +2069,13 @@ CUi::EPopupMenuFunctionResult CChat::CChatPopupContext::Render(void *pContext, C
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, Client.m_Foe, &Action, BUTTONFLAG_LEFT, ActionCorners))
+		const bool IsExactFoe = pChat->GameClient()->Foes()->IsFriend(Client.m_aName, Client.m_aClan, true);
+		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, IsExactFoe, &Action, BUTTONFLAG_LEFT, ActionCorners))
 		{
-			if(Client.m_Foe)
-				pChat->GameClient()->Client()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
+			if(IsExactFoe)
+				pChat->GameClient()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
 			else
-				pChat->GameClient()->Client()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
+				pChat->GameClient()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
 		}
 
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
@@ -2195,4 +2184,22 @@ CUi::EPopupMenuFunctionResult CChat::CChatPopupContext::Render(void *pContext, C
 	}
 
 	return CUi::POPUP_KEEP_OPEN;
+}
+
+const char *CChat::FixCommandLayout(const char *pLine, char (&aFixedCommand)[MAX_CHAT_LENGTH])
+{
+	if(!g_Config.m_RcCommandsFixLayout || (pLine[0] != '.' && pLine[0] != '/'))
+		return pLine;
+
+	const char *pCommand = GameClient()->m_RClient.FixLayoutLine(pLine) + 1;
+	for(const auto &Command : m_vServerCommands)
+	{
+		const char *pArgs = str_startswith_nocase(pCommand, Command.m_aName);
+		if(pArgs && (*pArgs == '\0' || *pArgs == ' '))
+		{
+			str_format(aFixedCommand, sizeof(aFixedCommand), "/%s", pCommand);
+			return aFixedCommand;
+		}
+	}
+	return pLine;
 }

@@ -27,6 +27,8 @@
 #include <engine/shared/serverinfo.h>
 #include <engine/storage.h>
 
+#include <game/client/components/rclient/external/ddnet-custom-clients/custom_clients_ids.h>
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -413,6 +415,15 @@ bool CServerBrowser::SortCompareNumFriends(int Index1, int Index2) const
 		return pIndex1->m_Info.m_FriendNum > pIndex2->m_Info.m_FriendNum;
 }
 
+bool CServerBrowser::SortCompareNumRClients(int Index1, int Index2) const
+{
+	const int Count1 = m_vpServerlist[Index1]->m_Info.m_RClientNum;
+	const int Count2 = m_vpServerlist[Index2]->m_Info.m_RClientNum;
+	if(Count1 == Count2)
+		return SortCompareNumPlayers(Index1, Index2);
+	return Count1 > Count2;
+}
+
 bool CServerBrowser::SortCompareNumPlayersAndPing(int Index1, int Index2) const
 {
 	CServerEntry *pIndex1 = m_vpServerlist[Index1];
@@ -607,7 +618,13 @@ void CServerBrowser::Filter()
 			}
 		}
 
+		// We need to update the friends even if the server is filtered,
+		// because friends are shown regardless of the filter.
 		UpdateServerFriends(&Info);
+		UpdateServerRClients(&Info);
+
+		if(g_Config.m_RcFilterRClient && Info.m_RClientNum == 0)
+			Filtered = true;
 
 		if(!Filtered)
 		{
@@ -620,8 +637,8 @@ void CServerBrowser::Filter()
 
 		if(Info.m_NumClients > 0)
 		{
-			auto Community = std::find_if(m_vCommunities.begin(), m_vCommunities.end(), [Info](const auto &Elem) {
-				return str_comp(Elem.Id(), Info.m_aCommunityId) == 0;
+			auto Community = std::find_if(m_vCommunities.begin(), m_vCommunities.end(), [pCommunityId = Info.m_aCommunityId](const auto &Elem) {
+				return str_comp(Elem.Id(), pCommunityId) == 0;
 			});
 			if(Community != m_vCommunities.end())
 			{
@@ -650,6 +667,7 @@ int CServerBrowser::SortHash() const
 	i |= g_Config.m_BrFilterConnectingPlayers << 15;
 	i |= g_Config.m_BrFilterLogin << 16;
 	i |= g_Config.m_RcFilterOnlyEmptyServers << 17;
+	i |= g_Config.m_RcFilterRClient << 18;
 	return i;
 }
 
@@ -675,6 +693,8 @@ void CServerBrowser::Sort()
 		std::stable_sort(m_vSortedServerlist.begin(), m_vSortedServerlist.end(), CSortWrap(this, &CServerBrowser::SortCompareMap));
 	else if(g_Config.m_BrSort == IServerBrowser::SORT_NUMFRIENDS)
 		std::stable_sort(m_vSortedServerlist.begin(), m_vSortedServerlist.end(), CSortWrap(this, &CServerBrowser::SortCompareNumFriends));
+	else if(g_Config.m_BrSort == IServerBrowser::SORT_NUMRCLIENTS)
+		std::stable_sort(m_vSortedServerlist.begin(), m_vSortedServerlist.end(), CSortWrap(this, &CServerBrowser::SortCompareNumRClients));
 	else if(g_Config.m_BrSort == IServerBrowser::SORT_NUMPLAYERS)
 		std::stable_sort(m_vSortedServerlist.begin(), m_vSortedServerlist.end(), CSortWrap(this, &CServerBrowser::SortCompareNumPlayers));
 	else if(g_Config.m_BrSort == IServerBrowser::SORT_GAMETYPE)
@@ -749,17 +769,29 @@ static void ServerBrowserFormatAddresses(char *pBuffer, int BufferSize, NETADDR 
 
 void CServerBrowser::SetInfo(CServerEntry *pEntry, const CServerInfo &Info) const
 {
-	const CServerInfo TmpInfo = pEntry->m_Info;
+	const TRISTATE Favorite = pEntry->m_Info.m_Favorite;
+	const TRISTATE FavoriteAllowPing = pEntry->m_Info.m_FavoriteAllowPing;
+	const int ServerIndex = pEntry->m_Info.m_ServerIndex;
+	const int NumAddresses = pEntry->m_Info.m_NumAddresses;
+	NETADDR aAddresses[MAX_SERVER_ADDRESSES];
+	mem_copy(aAddresses, pEntry->m_Info.m_aAddresses, sizeof(aAddresses));
+	char aCommunityId[CServerInfo::MAX_COMMUNITY_ID_LENGTH];
+	char aCommunityCountry[CServerInfo::MAX_COMMUNITY_COUNTRY_LENGTH];
+	char aCommunityType[CServerInfo::MAX_COMMUNITY_TYPE_LENGTH];
+	str_copy(aCommunityId, pEntry->m_Info.m_aCommunityId);
+	str_copy(aCommunityCountry, pEntry->m_Info.m_aCommunityCountry);
+	str_copy(aCommunityType, pEntry->m_Info.m_aCommunityType);
+
 	pEntry->m_Info = Info;
-	pEntry->m_Info.m_Favorite = TmpInfo.m_Favorite;
-	pEntry->m_Info.m_FavoriteAllowPing = TmpInfo.m_FavoriteAllowPing;
-	pEntry->m_Info.m_ServerIndex = TmpInfo.m_ServerIndex;
-	mem_copy(pEntry->m_Info.m_aAddresses, TmpInfo.m_aAddresses, sizeof(pEntry->m_Info.m_aAddresses));
-	pEntry->m_Info.m_NumAddresses = TmpInfo.m_NumAddresses;
+	pEntry->m_Info.m_Favorite = Favorite;
+	pEntry->m_Info.m_FavoriteAllowPing = FavoriteAllowPing;
+	pEntry->m_Info.m_ServerIndex = ServerIndex;
+	mem_copy(pEntry->m_Info.m_aAddresses, aAddresses, sizeof(pEntry->m_Info.m_aAddresses));
+	pEntry->m_Info.m_NumAddresses = NumAddresses;
 	ServerBrowserFormatAddresses(pEntry->m_Info.m_aAddress, sizeof(pEntry->m_Info.m_aAddress), pEntry->m_Info.m_aAddresses, pEntry->m_Info.m_NumAddresses);
-	str_copy(pEntry->m_Info.m_aCommunityId, TmpInfo.m_aCommunityId);
-	str_copy(pEntry->m_Info.m_aCommunityCountry, TmpInfo.m_aCommunityCountry);
-	str_copy(pEntry->m_Info.m_aCommunityType, TmpInfo.m_aCommunityType);
+	str_copy(pEntry->m_Info.m_aCommunityId, aCommunityId);
+	str_copy(pEntry->m_Info.m_aCommunityCountry, aCommunityCountry);
+	str_copy(pEntry->m_Info.m_aCommunityType, aCommunityType);
 	UpdateServerRank(&pEntry->m_Info);
 	pEntry->m_Info.m_GametypeColor = CServerInfo::GametypeColor(pEntry->m_Info.m_aGameType);
 
@@ -1217,14 +1249,14 @@ void CServerBrowser::UpdateFromHttp()
 
 	for(int i = 0; i < NumServers; i++)
 	{
-		CServerInfo Info = m_pHttp->Server(i);
+		const CServerInfo &Info = m_pHttp->Server(i);
 		if(!Want(Info.m_aAddresses, Info.m_NumAddresses))
 		{
 			continue;
 		}
-		UpdateServerLatency(&Info, OwnLocation);
 		CServerEntry *pEntry = Add(Info.m_aAddresses, Info.m_NumAddresses);
 		SetInfo(pEntry, Info);
+		UpdateServerLatency(&pEntry->m_Info, OwnLocation);
 		pEntry->m_RequestIgnoreInfo = true;
 	}
 
@@ -1680,6 +1712,20 @@ void CServerBrowser::UpdateServerFriends(CServerInfo *pInfo) const
 		pInfo->m_FriendState = std::max(pInfo->m_FriendState, Client.m_FriendState);
 		if(Client.m_FriendState != IFriends::FRIEND_NO)
 			pInfo->m_FriendNum++;
+	}
+}
+
+void CServerBrowser::UpdateServerRClients(CServerInfo *pInfo) const
+{
+	pInfo->m_RClientNum = 0;
+	if(!g_Config.m_RcCustomClientsCollectClientType)
+		return;
+
+	for(const auto &Client : pInfo->m_vClients)
+	{
+		if(Client.m_CustomSkinColors &&
+			MACRO_IS_SKIN_COLOR_CCID(Client.m_CustomSkinColorBody, Client.m_CustomSkinColorFeet, CCID_COLOR_BODY_RUSHIECLIENT, CCID_COLOR_FEET_RUSHIECLIENT))
+			pInfo->m_RClientNum++;
 	}
 }
 

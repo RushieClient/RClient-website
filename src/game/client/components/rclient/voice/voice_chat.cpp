@@ -8,6 +8,7 @@
 
 #include <engine/client.h>
 #include <engine/font_icons.h>
+#include <engine/serverbrowser.h>
 #include <engine/shared/config.h>
 #include <engine/textrender.h>
 
@@ -35,6 +36,22 @@
 #ifdef CONF_LIVEKIT
 #include <engine/shared/json.h>
 #include <engine/shared/jsonwriter.h>
+
+static bool IsLocalhostVoiceServer(const NETADDR &Address, const char *pServerName)
+{
+	if(str_comp_nocase(pServerName, "localhost") == 0)
+		return true;
+	if(Address.type & (NETTYPE_IPV4 | NETTYPE_WEBSOCKET_IPV4))
+		return Address.ip[0] == 127;
+	if(Address.type & (NETTYPE_IPV6 | NETTYPE_WEBSOCKET_IPV6))
+	{
+		constexpr unsigned char aLoopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+		constexpr unsigned char aIpv4MappedPrefix[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+		return std::memcmp(Address.ip, aLoopback, sizeof(aLoopback)) == 0 ||
+		       (std::memcmp(Address.ip, aIpv4MappedPrefix, sizeof(aIpv4MappedPrefix)) == 0 && Address.ip[12] == 127);
+	}
+	return false;
+}
 
 static std::int64_t VoiceNowMs()
 {
@@ -67,7 +84,7 @@ CRCVoiceChat::~CRCVoiceChat()
 void CRCVoiceChat::OnInit()
 {
 #ifdef CONF_LIVEKIT
-	if(m_Initialized)
+	if(!g_Config.m_RcVoiceEnable || m_Initialized || m_ResetPending)
 		return;
 	try
 	{
@@ -123,8 +140,8 @@ void CRCVoiceChat::OnStateChange(int NewState, int OldState)
 void CRCVoiceChat::OnRelease()
 {
 #ifdef CONF_LIVEKIT
-	m_PttHeld = false;
-	m_PttTail.Cancel();
+	m_VoiceActivationThreshold = 0;
+	ResetTransmissionInput();
 	ApplyMicState();
 #endif
 }
@@ -132,6 +149,25 @@ void CRCVoiceChat::OnRelease()
 void CRCVoiceChat::OnUpdate()
 {
 #ifdef CONF_LIVEKIT
+	if(!g_Config.m_RcVoiceEnable)
+	{
+		m_VoiceActivationThreshold = 0;
+		m_ConnectPending = false;
+		m_ManualDisconnect = false;
+		m_ConnectFailures = 0;
+		m_NextAutoConnect = 0.0f;
+		if(m_Initialized || m_ResetPending || m_Thread.joinable())
+		{
+			// Keep polling asynchronous setup/cleanup before releasing the SDK.
+			m_StopAudio = true;
+			ResetConnection();
+			if(!m_ResetPending)
+				ShutdownRuntime();
+		}
+		return;
+	}
+	OnInit();
+	m_RequestedNoiseSuppression = static_cast<ENoiseSuppression>(g_Config.m_RcVoiceNoiseSuppression);
 	ProcessEvents();
 	if(Deafened() != (g_Config.m_RcVoiceDeafened != 0))
 		SetDeafened(g_Config.m_RcVoiceDeafened != 0);
@@ -143,15 +179,33 @@ void CRCVoiceChat::OnUpdate()
 			StopMicrophoneTest();
 	}
 
+	const NETADDR &ServerAddress = Client()->ServerAddress();
+	const CServerInfo &ServerInfo = Client()->ServerInfo();
+	const bool InGame = ServerAddress.type != NETTYPE_INVALID && Client()->State() == IClient::STATE_ONLINE;
+	const bool Localhost = InGame && IsLocalhostVoiceServer(ServerAddress, ServerInfo.m_aName);
+	if(Localhost)
+	{
+		const bool CloseSession = !m_MicrophoneTesting && !m_ResetPending && (m_Connected || m_Connecting);
+		if(m_ConnectPending || CloseSession)
+			SetLastError("voice chat is unavailable on localhost servers");
+		m_ConnectPending = false;
+		if(CloseSession)
+			ResetConnection();
+	}
+	// The display name can arrive after the client enters STATE_ONLINE.
+	const bool CanConnect = InGame && !Localhost && ServerInfo.m_aAddress[0] != '\0';
+
 	// Menu checkbox writes the config, console commands write the atomic.
 	if(Muted() != (g_Config.m_RcVoiceMuted != 0))
 	{
 		SetMuted(g_Config.m_RcVoiceMuted != 0);
 	}
 
-	if(PttActive() && (Client()->State() != IClient::STATE_ONLINE || GameClient()->m_Menus.IsActive() ||
-				  GameClient()->m_Chat.IsActive() || GameClient()->m_GameConsole.IsActive()))
+	const bool InputAllowed = VoiceInputAllowed();
+	if(!InputAllowed && PttActive())
 		OnRelease();
+	const int Threshold = InputAllowed && g_Config.m_RcVoiceActivation ? g_Config.m_RcVoiceActivationThreshold : 0;
+	SetVoiceActivationThreshold(Threshold);
 	// Keep mute/PTT handling responsive during setup, but do not access the
 	// room or launch the metadata worker until Room::connect() has returned.
 	if(m_Connecting)
@@ -201,13 +255,11 @@ void CRCVoiceChat::OnUpdate()
 
 	UpdateTalking();
 	UpdateMetadata();
+	UpdateDeafened();
 	UpdatePing();
 
-	const bool OnServer = Client()->ServerAddress().type != NETTYPE_INVALID;
-	const bool InGame = OnServer && Client()->State() == IClient::STATE_ONLINE;
-
 	// Server can change without leaving STATE_ONLINE, check once per second.
-	if(InGame && m_Connected && Client()->GlobalTime() >= m_NextRoomCheck)
+	if(CanConnect && m_Connected && Client()->GlobalTime() >= m_NextRoomCheck)
 	{
 		m_NextRoomCheck = Client()->GlobalTime() + 1.0f;
 		const std::string Room = RoomNameFromAddress();
@@ -222,7 +274,7 @@ void CRCVoiceChat::OnUpdate()
 
 	// Keep an explicit connect queued until cleanup and the cooldown finish,
 	// even when automatic connections are disabled.
-	if(m_ConnectPending && !m_Connected && !m_Connecting && !m_ResetPending && InGame &&
+	if(m_ConnectPending && !m_Connected && !m_Connecting && !m_ResetPending && CanConnect &&
 		LocalClientId() >= 0 && Client()->GlobalTime() >= m_NextPendingConnect)
 	{
 		m_ConnectPending = false;
@@ -230,7 +282,7 @@ void CRCVoiceChat::OnUpdate()
 	}
 
 	// Backoff, then stop after MAX_CONNECT_FAILURES.
-	if(InGame && g_Config.m_RcVoiceAutoConnect && !m_MicrophoneTesting && !m_Connected && !m_Connecting && !m_ResetPending && !m_ConnectPending && !m_ManualDisconnect &&
+	if(CanConnect && g_Config.m_RcVoiceAutoConnect && !m_MicrophoneTesting && !m_Connected && !m_Connecting && !m_ResetPending && !m_ConnectPending && !m_ManualDisconnect &&
 		m_ConnectFailures < MAX_CONNECT_FAILURES && Client()->GlobalTime() >= m_NextAutoConnect)
 	{
 		m_NextAutoConnect = Client()->GlobalTime() + VoiceLogic::NextAutoConnectDelay(m_ConnectFailures);
@@ -244,6 +296,8 @@ void CRCVoiceChat::OnUpdate()
 void CRCVoiceChat::OnRender()
 {
 #ifdef CONF_LIVEKIT
+	if(!g_Config.m_RcVoiceEnable)
+		return;
 	RenderParticipantsOverlay();
 	RenderStatusHud();
 	RenderDebugHud();
@@ -401,6 +455,7 @@ void CRCVoiceChat::RenderParticipantsOverlay()
 		int m_ClientId;
 		bool m_Muted;
 		bool m_Speaking;
+		bool m_Deafened;
 		vec2 m_Direction;
 		VoiceLogic::SOverlaySortKey m_SortKey;
 	};
@@ -416,6 +471,8 @@ void CRCVoiceChat::RenderParticipantsOverlay()
 	}
 	for(const auto &P : m_vParticipants)
 	{
+		if(g_Config.m_RcVoiceOverlayFilter && !P.m_Audible)
+			continue;
 		const int Id = ClientIdOf(P.m_Identity);
 		const std::string Name = DisplayNameOf(P, Id);
 		const auto Settings = UserSettings(Name.c_str());
@@ -425,7 +482,7 @@ void CRCVoiceChat::RenderParticipantsOverlay()
 		{
 			const bool HasPosition = Id >= 0 && Id < MAX_CLIENTS && GameClient()->m_aClients[Id].m_Active && GameClient()->m_Snap.m_aCharacters[Id].m_Active;
 			const vec2 Delta = HasPosition ? GameClient()->m_aClients[Id].m_RenderPos - Listener : vec2(0.0f, 0.0f);
-			vRows.push_back({Name, P.m_Identity, Id, Muted, Speaking, VoiceLogic::OverlayDirection(HasPosition, Delta),
+			vRows.push_back({Name, P.m_Identity, Id, Muted, Speaking, P.m_Deafened, VoiceLogic::OverlayDirection(HasPosition, Delta),
 				{Speaking, std::chrono::duration_cast<std::chrono::nanoseconds>(P.m_SpeakingStartedAt.time_since_epoch()).count(),
 					std::chrono::duration_cast<std::chrono::nanoseconds>(P.m_LastSoundUntil.time_since_epoch()).count(), Id}});
 		}
@@ -478,7 +535,13 @@ void CRCVoiceChat::RenderParticipantsOverlay()
 		CUIRect Rect{X, Y, Padding * 2.0f + IconsWidth + NameWidth, RowHeight - Scale};
 		if(!g_Config.m_RcVoiceOverlaySharedBackground)
 			Rect.Draw(BackgroundColor, IGraphics::CORNER_ALL, 3.0f * Scale);
-		const ColorRGBA Color = Row.m_Muted ? ColorRGBA(1.0f, 0.3f, 0.3f, 1.0f) : (Row.m_Speaking ? ColorRGBA(0.35f, 1.0f, 0.35f, 1.0f) : TextRender()->DefaultTextColor());
+		ColorRGBA Color = TextRender()->DefaultTextColor();
+		if(Row.m_Deafened)
+			Color = ColorRGBA(1.0f, 0.6f, 0.2f, 1.0f);
+		else if(Row.m_Muted)
+			Color = ColorRGBA(1.0f, 0.3f, 0.3f, 1.0f);
+		else if(Row.m_Speaking)
+			Color = ColorRGBA(0.35f, 1.0f, 0.35f, 1.0f);
 		float ContentX = X + Padding;
 		if(g_Config.m_RcVoiceOverlayDirection)
 		{
@@ -713,6 +776,13 @@ void CRCVoiceChat::OnShutdown()
 	else
 		ReleaseSession();
 	FinishReset();
+	ShutdownRuntime();
+#endif
+}
+
+#ifdef CONF_LIVEKIT
+void CRCVoiceChat::ShutdownRuntime()
+{
 	if(m_AudioInitialized)
 		ma_context_uninit(&m_AudioContext);
 	m_AudioInitialized = false;
@@ -721,13 +791,13 @@ void CRCVoiceChat::OnShutdown()
 		livekit::shutdown();
 		m_Initialized = false;
 	}
-#endif
 }
+#endif
 
 bool CRCVoiceChat::Connected() const
 {
 #ifdef CONF_LIVEKIT
-	return m_Connected;
+	return g_Config.m_RcVoiceEnable && m_Connected && !m_Cancelled;
 #else
 	return false;
 #endif
@@ -736,7 +806,7 @@ bool CRCVoiceChat::Connected() const
 bool CRCVoiceChat::Connecting() const
 {
 #ifdef CONF_LIVEKIT
-	return m_Connecting || m_ConnectPending;
+	return g_Config.m_RcVoiceEnable && (m_Connecting || m_ConnectPending);
 #else
 	return false;
 #endif
@@ -754,22 +824,30 @@ std::vector<CRCVoiceChat::SParticipant> CRCVoiceChat::Participants() const
 CRCVoiceChat::EPlayerVoiceState CRCVoiceChat::PlayerVoiceState(int ClientId) const
 {
 #ifdef CONF_LIVEKIT
-	if(ClientId < 0 || ClientId >= MAX_CLIENTS || Client()->State() != IClient::STATE_ONLINE ||
+	if(!g_Config.m_RcVoiceEnable || ClientId < 0 || ClientId >= MAX_CLIENTS || Client()->State() != IClient::STATE_ONLINE ||
 		!m_Connected || m_Reconnecting || m_ResetPending || m_Cancelled)
 		return EPlayerVoiceState::DISCONNECTED;
 	if(ClientId == LocalClientId())
+	{
+		if(Deafened())
+			return EPlayerVoiceState::DEAFENED;
 		return Transmitting() ? EPlayerVoiceState::SPEAKING : EPlayerVoiceState::CONNECTED;
+	}
 	bool Connected = false;
+	bool Muted = false;
 	bool Speaking = false;
 	for(const auto &Participant : m_vParticipants)
 	{
 		if(ClientIdOf(Participant.m_Identity) != ClientId)
 			continue;
+		if(Participant.m_Deafened)
+			return EPlayerVoiceState::DEAFENED;
 		Connected = true;
-		if(UserSettings(DisplayNameOf(Participant, ClientId)).m_Muted)
-			return EPlayerVoiceState::MUTED;
+		Muted |= UserSettings(DisplayNameOf(Participant, ClientId)).m_Muted;
 		Speaking |= Participant.m_Speaking;
 	}
+	if(Muted)
+		return EPlayerVoiceState::MUTED;
 	if(Connected)
 		return Speaking ? EPlayerVoiceState::SPEAKING : EPlayerVoiceState::CONNECTED;
 #endif
@@ -779,6 +857,12 @@ CRCVoiceChat::EPlayerVoiceState CRCVoiceChat::PlayerVoiceState(int ClientId) con
 void CRCVoiceChat::StartMicrophoneTest()
 {
 #ifdef CONF_LIVEKIT
+	if(!g_Config.m_RcVoiceEnable)
+	{
+		SetLastError("enable rc_voice_enable before testing the microphone");
+		return;
+	}
+	OnInit();
 	if(m_MicrophoneTesting || m_Connected || m_Connecting || m_ResetPending || m_ConnectPending || m_Thread.joinable())
 	{
 		SetLastError("disconnect voice and wait for cleanup before testing the microphone");
@@ -792,12 +876,13 @@ void CRCVoiceChat::StartMicrophoneTest()
 	SetLastError("");
 	m_TestMicDevice = g_Config.m_RcVoiceMicDevice;
 	m_TestPlayoutDevice = g_Config.m_RcVoicePlayoutDevice;
+	m_RequestedNoiseSuppression = static_cast<ENoiseSuppression>(g_Config.m_RcVoiceNoiseSuppression);
 	m_MicGain = std::clamp(g_Config.m_RcVoiceMicVolume, 0, 300) / 100.0f;
 	m_MicrophoneTestListen = false;
+	m_MicrophoneTestBypassNoiseSuppression = false;
 	m_MicrophoneTestLevel = 0.0f;
 	m_MicrophoneTestLastVisible = Client()->GlobalTime();
-	m_PttHeld = false;
-	m_PttTail.Cancel();
+	ResetTransmissionInput();
 	m_Cancelled = false;
 	m_MicrophoneTesting = true;
 	m_Connecting = true;
@@ -863,12 +948,38 @@ void CRCVoiceChat::SetMicrophoneTestListening(bool Listen)
 #endif
 }
 
+bool CRCVoiceChat::MicrophoneTestBypassNoiseSuppression() const
+{
+#ifdef CONF_LIVEKIT
+	return m_MicrophoneTestBypassNoiseSuppression;
+#else
+	return false;
+#endif
+}
+
+void CRCVoiceChat::ToggleMicrophoneTestNoiseSuppressionBypass()
+{
+#ifdef CONF_LIVEKIT
+	if(m_MicrophoneTesting && !m_ResetPending && !m_Cancelled)
+		m_MicrophoneTestBypassNoiseSuppression = !m_MicrophoneTestBypassNoiseSuppression.load();
+#endif
+}
+
 float CRCVoiceChat::MicrophoneTestLevel() const
 {
 #ifdef CONF_LIVEKIT
 	return m_MicrophoneTestLevel;
 #else
 	return 0.0f;
+#endif
+}
+
+CRCVoiceChat::ENoiseSuppression CRCVoiceChat::ActiveNoiseSuppression() const
+{
+#ifdef CONF_LIVEKIT
+	return m_ActiveNoiseSuppression;
+#else
+	return ENoiseSuppression::INACTIVE;
 #endif
 }
 
@@ -880,6 +991,20 @@ void CRCVoiceChat::Connect()
 void CRCVoiceChat::ConnectInternal(bool Manual)
 {
 #ifdef CONF_LIVEKIT
+	if(!g_Config.m_RcVoiceEnable)
+	{
+		SetLastError("enable rc_voice_enable before connecting to voice chat");
+		return;
+	}
+	const NETADDR &ServerAddress = Client()->ServerAddress();
+	const CServerInfo &ServerInfo = Client()->ServerInfo();
+	if(Client()->State() == IClient::STATE_ONLINE && IsLocalhostVoiceServer(ServerAddress, ServerInfo.m_aName))
+	{
+		m_ConnectPending = false;
+		SetLastError("voice chat is unavailable on localhost servers");
+		return;
+	}
+	OnInit();
 	if(Manual)
 	{
 		m_ConnectFailures = 0;
@@ -916,11 +1041,18 @@ void CRCVoiceChat::ConnectInternal(bool Manual)
 		return;
 	}
 	const int LocalId = LocalClientId();
-	if(Client()->State() != IClient::STATE_ONLINE || Client()->ServerAddress().type == NETTYPE_INVALID ||
+	if(Client()->State() != IClient::STATE_ONLINE || ServerAddress.type == NETTYPE_INVALID ||
 		LocalId < 0 || LocalId >= MAX_CLIENTS)
 	{
 		++m_ConnectFailures;
 		SetLastError("not in game yet");
+		return;
+	}
+	if(ServerInfo.m_aAddress[0] == '\0')
+	{
+		m_ConnectPending = true;
+		m_NextPendingConnect = 0.0f;
+		SetLastError("");
 		return;
 	}
 
@@ -944,6 +1076,7 @@ void CRCVoiceChat::ConnectInternal(bool Manual)
 	}
 	m_ConnectPending = false;
 	m_ManualDisconnect = false;
+	m_RequestedNoiseSuppression = static_cast<ENoiseSuppression>(g_Config.m_RcVoiceNoiseSuppression);
 	m_MicGain = std::clamp(g_Config.m_RcVoiceMicVolume, 0, 300) / 100.0f;
 	m_Cancelled = false;
 	m_Connecting = true;
@@ -1016,13 +1149,14 @@ void CRCVoiceChat::ConPtt(IConsole::IResult *pResult, void *pUserData)
 {
 #ifdef CONF_LIVEKIT
 	auto *pSelf = static_cast<CRCVoiceChat *>(pUserData);
-	const bool Allowed = pSelf->Client()->State() == IClient::STATE_ONLINE &&
-			     !pSelf->GameClient()->m_Menus.IsActive() && !pSelf->GameClient()->m_Chat.IsActive() && !pSelf->GameClient()->m_GameConsole.IsActive();
-	if(!Allowed)
+	if(g_Config.m_RcVoiceActivation)
+		return;
+	if(!pSelf->VoiceInputAllowed())
 	{
 		pSelf->OnRelease();
 		return;
 	}
+	pSelf->SetVoiceActivationThreshold(0);
 	if(pResult->GetInteger(0) != 0)
 	{
 		pSelf->m_PttTail.Cancel();
@@ -1108,6 +1242,11 @@ void CRCVoiceChat::ConStatus(IConsole::IResult *pResult, void *pUserData)
 	const std::string Error = pSelf->LastError();
 
 	dbg_msg("voicechat", "=== voice chat status ===");
+	if(!g_Config.m_RcVoiceEnable)
+	{
+		dbg_msg("voicechat", "voice chat disabled (rc_voice_enable 0)");
+		return;
+	}
 #ifdef CONF_LIVEKIT
 	if(pSelf->m_Connecting && !pSelf->m_ResetPending)
 	{
@@ -1149,6 +1288,20 @@ void CRCVoiceChat::ConStatus(IConsole::IResult *pResult, void *pUserData)
 	dbg_msg("voicechat", "mic: ready=%d failed=%d transmitting=%d muted=%d ptt=%d",
 		(int)pSelf->m_MicReady, (int)pSelf->m_MicFailed, (int)pSelf->m_Transmitting,
 		(int)pSelf->m_FullMuted, (int)pSelf->m_PttHeld);
+
+	const auto NoiseModeName = [](ENoiseSuppression Mode) {
+		switch(Mode)
+		{
+		case ENoiseSuppression::WEBRTC: return "WebRTC";
+		case ENoiseSuppression::RNNOISE: return "RNNoise";
+		case ENoiseSuppression::OFF: return "off";
+		case ENoiseSuppression::INACTIVE: return "inactive";
+		}
+		return "unknown";
+	};
+	dbg_msg("voicechat", "noise suppression: requested=%s active=%s rnnoise_frames=%u",
+		NoiseModeName(pSelf->RequestedNoiseSuppression(pSelf->m_MicrophoneTesting)),
+		NoiseModeName(pSelf->ActiveNoiseSuppression()), pSelf->m_RnnoiseFrames.load(std::memory_order_relaxed));
 
 	// Filter settings
 	dbg_msg("voicechat", "mix: distance=%d stereo=%d listener=%s unpositioned=%d%% spectators=%d%% other_teams=%d%% super=%d%% volume=%d%%",
@@ -1371,7 +1524,10 @@ void CRCVoiceChat::SetMuted(bool Muted)
 #ifdef CONF_LIVEKIT
 	m_FullMuted = Muted;
 	if(Muted)
+	{
 		m_PttTail.Cancel();
+		m_VoiceActivationTail.Cancel();
+	}
 	ApplyMicState();
 #endif
 }
@@ -1401,7 +1557,7 @@ void CRCVoiceChat::SetDeafened(bool Deafened)
 bool CRCVoiceChat::Transmitting() const
 {
 #ifdef CONF_LIVEKIT
-	return !m_MicrophoneTesting && m_Connected && !m_Reconnecting && m_MicReady && !m_MicFailed && m_Transmitting && PttActive() && !m_FullMuted && !m_Cancelled;
+	return m_Transmitting && CanTransmit() && TransmissionRequested(m_VoiceActivationThreshold != 0);
 #else
 	return false;
 #endif
@@ -1563,6 +1719,47 @@ bool CRCVoiceChat::PttActive() const
 	return m_PttHeld || m_PttTail.Active(VoiceNowMs());
 }
 
+bool CRCVoiceChat::TransmissionRequested(bool VoiceActivation) const
+{
+	return VoiceActivation ? m_VoiceActivationTail.Active(VoiceNowMs()) : PttActive();
+}
+
+bool CRCVoiceChat::VoiceInputAllowed() const
+{
+	return g_Config.m_RcVoiceEnable && Client()->State() == IClient::STATE_ONLINE &&
+	       !GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive() && !GameClient()->m_GameConsole.IsActive();
+}
+
+bool CRCVoiceChat::CanTransmit() const
+{
+	return m_Connected && !m_Reconnecting && !m_Cancelled && !m_ResetPending &&
+	       m_MicReady && !m_MicFailed && !m_FullMuted && !m_MicrophoneTesting;
+}
+
+void CRCVoiceChat::ResetTransmissionInput()
+{
+	m_PttHeld = false;
+	m_PttTail.Cancel();
+	m_VoiceActivationTail.Cancel();
+}
+
+void CRCVoiceChat::SetVoiceActivationThreshold(int Threshold)
+{
+	if(m_VoiceActivationThreshold.exchange(Threshold) != Threshold)
+		ResetTransmissionInput();
+}
+
+void CRCVoiceChat::UpdateVoiceActivation(float Peak)
+{
+	const int Threshold = m_VoiceActivationThreshold;
+	if(Threshold == 0 || !CanTransmit() || Peak < std::pow(10.0f, Threshold / 20.0f))
+		return;
+	// Keep sending through short pauses and quiet word endings.
+	m_VoiceActivationTail.Start(VoiceNowMs(), 250);
+	if(!m_Transmitting)
+		ApplyMicState();
+}
+
 void CRCVoiceChat::ApplyMicState()
 {
 	// Cleanup owns the track until FinishReset() reaps its worker.
@@ -1571,7 +1768,8 @@ void CRCVoiceChat::ApplyMicState()
 	std::lock_guard<std::mutex> Lock(m_MicLock);
 	if(!m_pMicTrack)
 		return;
-	const bool Transmit = m_MicReady && !m_MicFailed && m_Connected && !m_Cancelled && !m_Reconnecting && PttActive() && !m_FullMuted;
+	const bool VoiceActivation = m_VoiceActivationThreshold != 0;
+	const bool Transmit = CanTransmit() && TransmissionRequested(VoiceActivation);
 	if(Transmit == m_Transmitting)
 		return;
 	try
@@ -1581,7 +1779,9 @@ void CRCVoiceChat::ApplyMicState()
 		else
 			m_pMicTrack->mute();
 		m_Transmitting = Transmit;
-		++m_MicGeneration;
+		// Keep the capture frame that opened automatic transmission.
+		if(!Transmit || !VoiceActivation)
+			++m_MicGeneration;
 	}
 	catch(const std::exception &Ex)
 	{
@@ -1596,8 +1796,7 @@ void CRCVoiceChat::ApplyMicState()
 void CRCVoiceChat::RequestReset()
 {
 	m_Cancelled = true;
-	m_PttHeld = false;
-	m_PttTail.Cancel();
+	ResetTransmissionInput();
 	m_Connected = false;
 	if(m_pTokenRequest)
 		m_pTokenRequest->Abort();
@@ -1616,6 +1815,9 @@ void CRCVoiceChat::FinishReset()
 	m_MetadataClientId = -1;
 	m_MetadataRequestedClientId = -1;
 	m_MetadataRetry.Reset();
+	m_DeafenedNeedsRepublish = false;
+	m_PublishedDeafened = false;
+	m_DeafenedRetry.Reset();
 	m_StatsPingMs = -1;
 	m_NextStatsRequest = 0.0f;
 	m_LastPingUpdate = -1.0f;
@@ -1647,6 +1849,11 @@ void CRCVoiceChat::ReleaseSession()
 	if(m_MetadataThread.joinable())
 		m_MetadataThread.join();
 	m_MetadataBusy = false;
+	if(m_DeafenedUpdate.valid())
+	{
+		m_DeafenedUpdate.wait();
+		m_DeafenedUpdate = {};
+	}
 	{
 		std::lock_guard<std::mutex> Lock(m_MicLock);
 		if(m_pMicTrack)
@@ -1665,7 +1872,7 @@ void CRCVoiceChat::ReleaseSession()
 		m_Transmitting = false;
 	}
 	m_pMicSource.reset();
-	m_pAudioProcessing.reset();
+	ResetAudioProcessing();
 	if(m_pRoom)
 		m_pRoom->setDelegate(nullptr);
 	m_pRoom.reset();
@@ -1702,7 +1909,8 @@ void CRCVoiceChat::ResetConnection()
 		FinishReset();
 		return;
 	}
-	if(!m_pRoom && !m_EngineInitialized && !m_BuffersInitialized && !m_AudioThread.joinable() && !m_MetadataThread.joinable() && !m_StatsThread.joinable())
+	if(!m_pRoom && !m_EngineInitialized && !m_BuffersInitialized && !m_AudioThread.joinable() &&
+		!m_MetadataThread.joinable() && !m_DeafenedUpdate.valid() && !m_StatsThread.joinable())
 	{
 		FinishReset();
 		return;
@@ -1789,6 +1997,48 @@ void CRCVoiceChat::MetadataThread(int ClientId)
 	m_MetadataBusy = false;
 }
 
+void CRCVoiceChat::UpdateDeafened()
+{
+	if(!m_Connected || m_Cancelled || !m_pRoom || m_Reconnecting)
+		return;
+	if(m_DeafenedUpdate.valid() && m_DeafenedUpdate.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+		return;
+
+	const double Now = Client()->GlobalTime();
+	try
+	{
+		if(m_DeafenedUpdate.valid())
+		{
+			m_DeafenedUpdate.get();
+			m_PublishedDeafened = m_RequestedDeafened;
+			m_DeafenedRetry.Reset();
+		}
+		if(m_DeafenedNeedsRepublish.exchange(false))
+		{
+			m_PublishedDeafened.reset();
+			m_DeafenedRetry.Reset();
+		}
+
+		const bool IsDeafened = Deafened();
+		if(m_PublishedDeafened == IsDeafened || !m_DeafenedRetry.CanAttempt(IsDeafened, Now))
+			return;
+
+		m_RequestedDeafened = IsDeafened;
+		m_DeafenedUpdate = std::async(std::launch::async, [this, IsDeafened] {
+			auto pLocal = m_pRoom->localParticipant().lock();
+			if(!pLocal)
+				throw std::runtime_error("local voice participant is unavailable");
+			pLocal->setAttributes({{DEAFENED_ATTRIBUTE, IsDeafened ? "1" : "0"}});
+		});
+	}
+	catch(const std::exception &Ex)
+	{
+		m_PublishedDeafened.reset();
+		m_DeafenedRetry.OnFailure(m_RequestedDeafened, Now);
+		log_warn("voicechat", "could not publish incoming voice mute: %s", Ex.what());
+	}
+}
+
 void CRCVoiceChat::PushEvent(SEvent Event)
 {
 	std::lock_guard<std::mutex> Lock(m_EventLock);
@@ -1815,10 +2065,9 @@ void CRCVoiceChat::ProcessEvents()
 		{
 			auto It = std::find_if(m_vParticipants.begin(), m_vParticipants.end(),
 				[&](const SParticipant &P) { return P.m_Identity == Ev.m_Identity; });
-			if(It == m_vParticipants.end())
-				m_vParticipants.push_back({Ev.m_Identity, Ev.m_Name, false});
-			else
-				It->m_Name = Ev.m_Name;
+			SParticipant &Participant = It == m_vParticipants.end() ? m_vParticipants.emplace_back(Ev.m_Identity) : *It;
+			Participant.m_Name = Ev.m_Name;
+			Participant.m_Deafened = Ev.m_Deafened;
 			m_MClientIds[Ev.m_Identity] = VoiceLogic::ParseClientId(Ev.m_Metadata);
 			break;
 		}
@@ -1836,7 +2085,7 @@ void CRCVoiceChat::ProcessEvents()
 					continue;
 				if(std::none_of(m_vParticipants.begin(), m_vParticipants.end(),
 					   [&](const SParticipant &P) { return P.m_Identity == Identity; }))
-					m_vParticipants.push_back({Identity, {}, false});
+					m_vParticipants.emplace_back(Identity);
 			}
 			break;
 		case EEventType::Disconnected:
@@ -2016,6 +2265,7 @@ void CRCVoiceChat::UpdateTalking()
 		const bool WasSpeaking = P.m_Speaking;
 		auto StartedAt = Now;
 		P.m_Talking = false;
+		P.m_Audible = false;
 		P.m_Speaking = false;
 		P.m_MuteReason = VoiceLogic::MUTE_NONE;
 		bool HasTrack = false;
@@ -2033,7 +2283,10 @@ void CRCVoiceChat::UpdateTalking()
 				StartedAt = std::min(StartedAt, Activity.m_SoundStartedAt);
 			}
 			if(Activity.m_MuteReason == VoiceLogic::MUTE_NONE)
+			{
 				AnyAudible = true;
+				P.m_Audible = P.m_Audible || Activity.m_TargetGains != vec2(0.0f, 0.0f);
+			}
 			else if(P.m_MuteReason == VoiceLogic::MUTE_NONE)
 				P.m_MuteReason = Activity.m_MuteReason;
 			if(!Activity.m_Muted && Activity.m_TargetGains != vec2(0.0f, 0.0f) && Now < Activity.m_SoundUntil)

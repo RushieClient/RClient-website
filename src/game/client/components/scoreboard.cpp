@@ -29,7 +29,6 @@
 
 // Horizontal spacing of the scoreboard contents, both to its edges and between columns
 static constexpr float MARGIN = 10.0f;
-static constexpr const char *SCOREBOARD_CURSOR_BIND_NAME = "toggle_scoreboard_cursor";
 static constexpr float ROUNDING = 7.5f;
 static constexpr ColorRGBA BACKGROUND_COLOR(0.0f, 0.0f, 0.0f, 0.5f);
 
@@ -117,7 +116,7 @@ void CScoreboard::ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pU
 void CScoreboard::OnConsoleInit()
 {
 	Console()->Register("+scoreboard", "", CFGFLAG_CLIENT, ConKeyScoreboard, this, "Show scoreboard");
-	Console()->Register(SCOREBOARD_CURSOR_BIND_NAME, "", CFGFLAG_CLIENT, ConToggleScoreboardCursor, this, "Toggle scoreboard cursor");
+	Console()->Register("toggle_scoreboard_cursor", "", CFGFLAG_CLIENT, ConToggleScoreboardCursor, this, "Toggle scoreboard cursor");
 }
 
 void CScoreboard::OnInit()
@@ -139,6 +138,7 @@ void CScoreboard::ResetTexts()
 		Player.m_Score.Reset(TextRender());
 		Player.m_ScoreMillis.Reset(TextRender());
 		Player.m_Name.Reset(TextRender());
+		Player.m_VoiceMark.Reset(TextRender());
 		Player.m_FriendMark.Reset(TextRender());
 		Player.m_MuteMark.Reset(TextRender());
 		Player.m_ReadyMark.Reset(TextRender());
@@ -618,7 +618,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	m_HeadlineClan.Update(TextRender(), Localize("Clan"), HeadlineFontsize);
 	m_HeadlinePing.Update(TextRender(), Localize("Ping"), HeadlineFontsize);
 	m_HeadlineScore.Render(TextRender(), vec2(ScoreOffset + ScoreLength - m_HeadlineScore.Width(), HeadlineY), HeadlineColor);
-	m_HeadlineName.Render(TextRender(), vec2(NameOffset, HeadlineY), HeadlineColor);
+	m_HeadlineName.Render(TextRender(), vec2(NameOffset + FontSize * 2.0f, HeadlineY), HeadlineColor);
 	m_HeadlineClan.Render(TextRender(), vec2(ClanOffset + (ClanLength - m_HeadlineClan.Width()) / 2.0f, HeadlineY), HeadlineColor);
 	m_HeadlinePing.Render(TextRender(), vec2(PingOffset + PingLength - m_HeadlinePing.Width(), HeadlineY), HeadlineColor);
 
@@ -883,10 +883,31 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				float NameTextOffset = NameOffset;
 
 				// RClient custom clients
+				if(g_Config.m_RcScoreboardVoice && GameClient()->m_RcVoiceChat.Connected())
+				{
+					using EVoiceState = CRCVoiceChat::EPlayerVoiceState;
+					const auto VoiceState = GameClient()->m_RcVoiceChat.PlayerVoiceState(pInfo->m_ClientId);
+					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+					Player.m_VoiceMark.Update(TextRender(), FontIcon::RC_HEADPHONES, FontSize);
+					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+					if(VoiceState != EVoiceState::DISCONNECTED)
+					{
+						ColorRGBA Color = TextColor;
+						if(VoiceState == EVoiceState::DEAFENED)
+							Color = ColorRGBA(1.0f, 0.6f, 0.2f, TextColor.a);
+						else if(VoiceState == EVoiceState::MUTED)
+							Color = ColorRGBA(1.0f, 0.3f, 0.3f, TextColor.a);
+						else if(VoiceState == EVoiceState::SPEAKING)
+							Color = ColorRGBA(0.35f, 1.0f, 0.35f, TextColor.a);
+						Player.m_VoiceMark.Render(TextRender(), vec2(NameTextOffset, TextY), Color);
+					}
+					NameTextOffset += Player.m_VoiceMark.Width();
+				}
+
 				if(g_Config.m_RcCustomClientsInScoreboard && g_Config.m_RcCustomClientsCollectClientType)
 				{
 					int Type = ClientData.m_CustomClient;
-					const float IconSize = FontSize * g_Config.m_RcCustomClientsInScoreboardSize / 50.0f;
+					const float IconSize = FontSize;
 					if(Type != 0)
 					{
 						int MTexture = 0;
@@ -909,6 +930,12 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 							break;
 						case CUSTOM_CLIENT_ID_BESTCLIENT:
 							MTexture = IMAGE_RCBCICON;
+							break;
+						case CUSTOM_CLIENT_ID_BESTCLIENT_FAKE:
+							MTexture = IMAGE_RCBCICONFAKE;
+							break;
+						case CUSTOM_CLIENT_ID_BESTCLIENT_LIGHT:
+							MTexture = IMAGE_RCBCICONLIGHT;
 							break;
 						default:
 							break;
@@ -1001,7 +1028,7 @@ void CScoreboard::RenderMouseHint(CUIRect MouseHint)
 	constexpr float KeycapRadius = 3.5f;
 
 	char aKey[64];
-	GameClient()->m_Binds.GetKey(SCOREBOARD_CURSOR_BIND_NAME, aKey, sizeof(aKey));
+	GameClient()->m_Binds.GetKey("toggle_scoreboard_cursor", aKey, sizeof(aKey));
 
 	char aHint[128];
 	if(!aKey[0])
@@ -1014,7 +1041,7 @@ void CScoreboard::RenderMouseHint(CUIRect MouseHint)
 	}
 
 	const bool HasKeycap = aKey[0] != '\0';
-	const char *pChipText = HasKeycap ? aKey : SCOREBOARD_CURSOR_BIND_NAME;
+	const char *pChipText = HasKeycap ? aKey : "toggle_scoreboard_cursor";
 	const float TextWidth = TextRender()->TextWidth(FontSize, aHint, -1);
 	const float ChipWidth = TextRender()->TextWidth(FontSize, pChipText, -1) + 2 * KeycapPaddingX;
 	const float ContentWidth = ChipWidth + TextKeycapGap + TextWidth;
@@ -1135,7 +1162,10 @@ void CScoreboard::OnRender()
 	const auto &aTeamSize = GameClient()->m_Snap.m_aTeamSize;
 	const int NumPlayers = Teams ? std::max(aTeamSize[TEAM_RED], aTeamSize[TEAM_BLUE]) : aTeamSize[TEAM_RED];
 
-	const float ScoreboardWidth = !Teams && NumPlayers <= 16 ? ScoreboardSmallWidth : 750.0f;
+	const float AddScoreboardWidthRClient = (g_Config.m_RcCustomClientsInScoreboard && g_Config.m_RcCustomClientsCollectClientType ? 12.0f : 0.0f) +
+		(g_Config.m_RcScoreboardVoice && GameClient()->m_RcVoiceChat.Connected() ? 12.0f : 0.0f) +
+		(g_Config.m_RcShowHeartInScoreboard ? 12.0f : 0.0f);
+	const float ScoreboardWidth = (!Teams && NumPlayers <= 16 ? ScoreboardSmallWidth : 750.0f) + (!Teams && NumPlayers <= 16 ? AddScoreboardWidthRClient : (AddScoreboardWidthRClient * 2));
 
 	CUIRect Scoreboard = {(Screen.w - ScoreboardWidth) / 2.0f, 75.0f, ScoreboardWidth, 355.0f + TitleHeight};
 	CScoreboardRenderState RenderState{};
@@ -1411,19 +1441,20 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
-		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, Client.m_Foe, &Action, BUTTONFLAG_LEFT, ActionCorners))
+		const bool IsExactFoe = pScoreboard->GameClient()->Foes()->IsFriend(Client.m_aName, Client.m_aClan, true);
+		if(pUi->DoButton_FontIcon(&pPopupContext->m_MuteAction, FontIcon::BAN, IsExactFoe, &Action, BUTTONFLAG_LEFT, ActionCorners))
 		{
-			if(Client.m_Foe)
-				pScoreboard->GameClient()->Client()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
+			if(IsExactFoe)
+				pScoreboard->GameClient()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
 			else
-				pScoreboard->GameClient()->Client()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
+				pScoreboard->GameClient()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
 		}
-		pScoreboard->Ui()->DoToolTip(&pPopupContext->m_MuteAction, &Action, Client.m_Foe ? Localize("Unmute") : Localize("Mute"));
+		pScoreboard->Ui()->DoToolTip(&pPopupContext->m_MuteAction, &Action, IsExactFoe ? Localize("Unmute") : Localize("Mute"));
 
 		Container.VSplitLeft(ActionSpacing, nullptr, &Container);
 		Container.VSplitLeft(ActionSize, &Action, &Container);
 
-		const char *EmoticonActionIcon = Client.m_EmoticonIgnore ? FontIcon::COMMENT_SLASH : FontIcon::COMMENT;
+		const char *EmoticonActionIcon = Client.m_EmoticonIgnore ? FontIcon::RC_FACE_MEH_BLANK : FontIcon::RC_FACE_SMILE;
 		if(pUi->DoButton_FontIcon(&pPopupContext->m_EmoticonAction, EmoticonActionIcon, Client.m_EmoticonIgnore, &Action, BUTTONFLAG_LEFT, ActionCorners))
 		{
 			Client.m_EmoticonIgnore ^= 1;
@@ -1609,7 +1640,7 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		pScoreboard->Console()->ExecuteLine(aSwapBuf, IConsole::CLIENT_ID_UNSPECIFIED);
 	}
 
-	if(!pPopupContext->m_IsLocal)
+	if(g_Config.m_RcVoiceEnable && !pPopupContext->m_IsLocal)
 	{
 		auto &Voice = pScoreboard->GameClient()->m_RcVoiceChat;
 		const auto Settings = Voice.UserSettings(Client.m_aName);

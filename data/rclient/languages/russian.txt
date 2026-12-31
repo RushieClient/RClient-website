@@ -3,6 +3,10 @@ Dummy
 == Дамми
 
 [RClient]
+Has RClient players
+== Есть игроки с RClient
+
+[RClient]
 Position
 == Позиция
 
@@ -1074,6 +1078,18 @@ Microphone volume (%)
 == Громкость микрофона (%)
 
 [RClient]
+Noise suppression
+== Шумоподавление
+
+[RClient]
+Active noise suppression: %s
+== Активный шумодав: %s
+
+[RClient]
+Noise suppression: WebRTC
+== Шумоподавление: WebRTC
+
+[RClient]
 Refresh voice devices
 == Обновить список устройств
 
@@ -1252,6 +1268,10 @@ Show voice headphones
 == Показывать значок наушников войсчата
 
 [RClient]
+Show voice headphones in scoreboard
+== Показывать наушники войсчата в табло
+
+[RClient]
 Wake up
 == 
 
@@ -1322,6 +1342,22 @@ Mute my microphone
 [RClient]
 Mute headphones
 == Отключить звук в наушниках
+
+[RClient]
+Microphone mode
+== Режим микрофона
+
+[RClient]
+Voice activation
+== Активация по голосу
+
+[RClient]
+Activation threshold
+== Порог срабатывания
+
+[RClient]
+Lower the threshold to pick up quieter speech. Use the microphone test in Devices to check the level.
+== Снизьте порог, чтобы микрофон срабатывал на тихую речь. Уровень можно проверить тестом микрофона во вкладке «Устройства».
 
 [RClient]
 Show voice indicator
@@ -1406,6 +1442,10 @@ Start microphone test
 [RClient]
 Listen to yourself
 == Слушать себя
+
+[RClient]
+Bypass noise suppression for comparison
+== Отключить шумодав для сравнения
 
 [RClient]
 Microphone level
@@ -1553,3 +1593,123 @@ Utilities
 [RClient]
 Send your pos
 == Отправить свою позицию
+
+[RClient]
+Custom entities
+== Свои энтити
+
+[RClient]
+Enable custom entities
+== Включить свои энтити
+
+[RClient]
+Presets
+== Пресеты
+
+[RClient]
+Tiles
+== Тайлы
+
+[RClient]
+Preset
+== Пресет
+
+[RClient]
+Preset name
+== Название пресета
+
+[RClient]
+Delete preset '%s'?
+== Удалить пресет «%s»?
+
+[RClient]
+Could not save entity presets
+== Не удалось сохранить пресеты энтити
+
+[RClient]
+Check rc_entity_presets.json and press Refresh.
+== Проверьте файл rc_entity_presets.json и нажмите «Обновить».
+
+[RClient]
+Reference
+== Тип тайла
+
+[RClient]
+Image
+== Текстура
+
+[RClient]
+Auto Rule
+== Правило
+
+[RClient]
+Reset all
+== Сбросить всё
+
+[RClient]
+Automap
+== Применить правила
+
+[RClient]
+Refresh
+== Обновить
+
+[RClient]
+None
+== Нет
+
+[RClient]
+Hookable
+== Хукабельный блок
+
+[RClient]
+Death
+== Смерть
+
+[RClient]
+Unhookable
+== Нехукабельный блок
+
+[RClient]
+Freeze
+== Фриз
+
+[RClient]
+Unfreeze
+== Анфриз
+
+[RClient]
+Deep Freeze
+== Дипфриз
+
+[RClient]
+Deep Unfreeze
+== Снятие дипфриза
+
+[RClient]
+Live Freeze
+== Лайвфриз
+
+[RClient]
+Live Unfreeze
+== Снятие лайвфриза
+
+[RClient]
+Hookthrough
+== Хуктру
+
+[RClient]
+Tele In (red)
+== Вход в телепорт (красный)
+
+[RClient]
+Tele In (blue)
+== Вход в телепорт (синий)
+
+[RClient]
+Tele Out
+== Выход из телепорта
+
+[RClient]
+Tele Checkpoint
+== Чекпоинт телепорта

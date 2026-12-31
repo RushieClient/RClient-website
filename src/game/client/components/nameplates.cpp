@@ -718,7 +718,9 @@ protected:
 		if(State == CRCVoiceChat::EPlayerVoiceState::DISCONNECTED)
 			return false;
 		m_Visible = true;
-		if(State == CRCVoiceChat::EPlayerVoiceState::MUTED)
+		if(State == CRCVoiceChat::EPlayerVoiceState::DEAFENED)
+			m_Color = ColorRGBA(1.0f, 0.6f, 0.2f, Data.m_Color.a);
+		else if(State == CRCVoiceChat::EPlayerVoiceState::MUTED)
 			m_Color = ColorRGBA(1.0f, 0.3f, 0.3f, Data.m_Color.a);
 		else if(State == CRCVoiceChat::EPlayerVoiceState::SPEAKING)
 			m_Color = ColorRGBA(0.35f, 1.0f, 0.35f, Data.m_Color.a);
@@ -818,6 +820,12 @@ protected:
 				break;
 			case CUSTOM_CLIENT_ID_BESTCLIENT:
 				m_Texture = g_pData->m_aImages[IMAGE_RCBCICON].m_Id;
+				break;
+			case CUSTOM_CLIENT_ID_BESTCLIENT_FAKE:
+				m_Texture = g_pData->m_aImages[IMAGE_RCBCICONFAKE].m_Id;
+				break;
+			case CUSTOM_CLIENT_ID_BESTCLIENT_LIGHT:
+				m_Texture = g_pData->m_aImages[IMAGE_RCBCICONLIGHT].m_Id;
 				break;
 			default:
 				break;
@@ -1181,7 +1189,7 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 	Data.m_ShowHookStrongWeakId = false;
 	Data.m_HookStrongWeakId = 0;
 
-	const bool Following = (GameClient()->m_Snap.m_SpecInfo.m_Active && !GameClient()->m_MultiViewActivated && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW);
+	const bool Following = (GameClient()->m_Snap.m_SpecInfo.m_Active && !GameClient()->m_MultiView.IsActivated() && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW);
 	if(GameClient()->m_Snap.m_LocalClientId != -1 || Following)
 	{
 		const int SelectedId = Following ? GameClient()->m_Snap.m_SpecInfo.m_SpectatorId : GameClient()->m_Snap.m_LocalClientId;

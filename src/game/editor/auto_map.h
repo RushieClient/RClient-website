@@ -74,13 +74,15 @@ class CAutomapper : public CMapObject
 public:
 	explicit CAutomapper(CEditorMap *pMap);
 
-	void Load(const char *pTileName);
+	void Load(const char *pTileName) { LoadFromStorage(pTileName, Storage()); }
+	void LoadFromStorage(const char *pTileName, IStorage *pStorage);
 	void Unload();
 	int CheckIndexFlag(int Flag, const char *pFlag, bool CheckNone) const;
 	void ProceedLocalized(class CLayerTiles *pLayer, class CLayerTiles *pGameLayer, int ReferenceId, int ConfigId, int Seed = 0, int X = 0, int Y = 0, int Width = -1, int Height = -1);
 	void Proceed(class CLayerTiles *pLayer, class CLayerTiles *pGameLayer, int ReferenceId, int ConfigId, int Seed = 0, int SeedOffsetX = 0, int SeedOffsetY = 0);
 	int ConfigNamesNum() const { return m_vConfigs.size(); }
 	const char *GetConfigName(int Index) const;
+	int BrushTile(int ConfigId) const;
 
 	bool IsLoaded() const { return m_FileLoaded; }
 

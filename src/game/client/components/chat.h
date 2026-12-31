@@ -167,12 +167,14 @@ class CChat : public CComponent
 	static void ConChat(IConsole::IResult *pResult, void *pUserData);
 	static void ConShowChat(IConsole::IResult *pResult, void *pUserData);
 	static void ConEcho(IConsole::IResult *pResult, void *pUserData);
+	static void ConEchoConfig(IConsole::IResult *pResult, void *pUserData);
 	static void ConClearChat(IConsole::IResult *pResult, void *pUserData);
 
 	static void ConchainChatOld(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainChatFontSize(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainChatWidth(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 
+	const char *FixCommandLayout(const char *pLine, char (&aFixedCommand)[MAX_CHAT_LENGTH]);
 	bool LineShouldHighlight(const char *pLine, const char *pName);
 	void StoreSave(const char *pText);
 
@@ -245,6 +247,7 @@ public:
 	void RegisterCommand(const char *pName, const char *pParams, const char *pHelpText);
 	void UnregisterCommand(const char *pName);
 	void Echo(const char *pString);
+	void EchoConfig(const char *pName);
 
 	void OnWindowResize() override;
 	void OnConsoleInit() override;
@@ -277,7 +280,7 @@ public:
 	//
 	// @param Team MODE_ALL=0 MODE_TEAM=1
 	// @param pLine the chat message
-	void SendChat(int Team, const char *pLine, bool LineTranslated = false);
+	void SendChat(int Team, const char *pLine);
 
 	// Sends a chat message to the server.
 	//

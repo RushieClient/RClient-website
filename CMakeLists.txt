@@ -70,7 +70,7 @@ else()
   project(RClient VERSION ${RCLIENT_VERSION_MAJOR}.${RCLIENT_VERSION_MINOR}.${RCLIENT_VERSION_PATCH})
 endif()
 
-file(APPEND "${DATA_VERSION_FILE}" "RClient ${RCLIENT_VERSION_MAJOR}.${RCLIENT_VERSION_MINOR}.${RCLIENT_VERSION_PATCH}\n")
+file(APPEND "${DATA_VERSION_FILE}" "RClient-extra ${RCLIENT_VERSION_MAJOR}.${RCLIENT_VERSION_MINOR}.${RCLIENT_VERSION_PATCH}\n")
 
 # </TClient>
 
@@ -158,6 +158,7 @@ option(STEAM "Build the Steam release version" ON)
 option(DISCORD "Enable Discord rich presence support" OFF)
 option(DISCORD_DYNAMIC "Enable discovering Discord rich presence libraries at runtime (Linux only)" OFF)
 option(LIVEKIT "Enable LiveKit voice chat support (force-disabled in Debug builds)" ON)
+option(RNNOISE "Build RNNoise microphone noise suppression for LiveKit" ON)
 option(PREFER_BUNDLED_LIBS "Prefer bundled libraries over system libraries" ${AUTO_DEPENDENCIES_DEFAULT})
 option(DEV "Don't generate stuff necessary for packaging, don't strip absolute paths from debug info, enable additional assertions" OFF)
 option(VULKAN "Enable the vulkan backend" ${AUTO_VULKAN_BACKEND})
@@ -245,7 +246,7 @@ if(NOT "${CMAKE_CURRENT_BINARY_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 set(SERVER_EXECUTABLE DDNet-Server CACHE STRING "Name of the built server executable")
-set(CLIENT_EXECUTABLE DDNet CACHE STRING "Name of the build client executable")
+set(CLIENT_EXECUTABLE DDNet CACHE STRING "Name of the built client executable")
 set(IOS_BUNDLE_IDENTIFIER "org.ddnet.client" CACHE STRING "iOS bundle identifier")
 
 ########################################################################
@@ -401,7 +402,7 @@ if(NOT MSVC AND NOT HAIKU)
 
   # Don't insert timestamps into PEs to keep the build reproducible.
   if(TARGET_OS STREQUAL "windows")
-    add_cxx_compiler_flag_if_supported(OUR_FLAGS_LINK -Wl,--no-insert-timestamp)
+    add_linker_flag_if_supported(OUR_FLAGS_LINK -Wl,--no-insert-timestamp)
   endif()
 
   # Strip absolute build paths from debug info. Prevent adding compiler name and version metadata.
@@ -669,7 +670,7 @@ if(LIVEKIT AND MINGW)
   message(STATUS "Voice chat (LiveKit) disabled with MinGW: the bundled SDK requires MSVC")
   set(LIVEKIT OFF)
 endif()
-if(LIVEKIT AND MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+if(LIVEKIT AND CMAKE_BUILD_TYPE STREQUAL "Debug")
   # livekit.dll links the release CRT, Debug builds use /MTd. The debug CRT changes
   # std::string/std::vector layout and Room::connect() takes them by value.
   message(STATUS "Voice chat (LiveKit) disabled in Debug builds, use Release or RelWithDebInfo")
@@ -863,6 +864,7 @@ if(TARGET_OS STREQUAL "windows")
   list(APPEND PLATFORM_LIBS ws2_32.lib) # Windows sockets
   list(APPEND PLATFORM_LIBS advapi32.lib) # Reg* and Crypt* functions
   list(APPEND PLATFORM_LIBS bcrypt.lib userenv.lib) # for Rust (https://github.com/rust-lang/rust/issues/91974)
+  list(APPEND PLATFORM_LIBS synchronization.lib) # for Rust
   list(APPEND PLATFORM_LIBS ole32.lib) # CoInitialize(Ex)
   list(APPEND PLATFORM_LIBS shell32.lib)
   list(APPEND PLATFORM_LIBS ntdll.lib) # https://github.com/ddnet/ddnet/issues/6725
@@ -996,12 +998,20 @@ if(NOT(GTEST_FOUND) AND DOWNLOAD_GTEST)
       # Prevent overriding the parent project's compiler/linker settings on Windows
       set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 
+      # googletest uses `include_directories` which CMake 4.5 doesn't like
+      if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
+        cmake_diagnostic(PUSH)
+        cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE IGNORE)
+      endif()
       # Add googletest directly to our build. This defines the gtest target.
       add_subdirectory(
         ${PROJECT_BINARY_DIR}/googletest-src
         ${PROJECT_BINARY_DIR}/googletest-build
         EXCLUDE_FROM_ALL
       )
+      if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
+        cmake_diagnostic(POP)
+      endif()
 
       foreach(target gtest gmock)
         # Enable additional assertions. See:
@@ -1702,6 +1712,7 @@ set(EXPECTED_DATA
   editor/automap/grass_main.rules
   editor/automap/jungle_main.rules
   editor/automap/jungle_midground.rules
+  editor/automap/rc_panels.rules
   editor/automap/round_tiles.rules
   editor/automap/water.rules
   editor/automap/winter_main.rules
@@ -1827,6 +1838,7 @@ set(EXPECTED_DATA
   mapres/mixed_tiles.png
   mapres/moon.png
   mapres/mountains.png
+  mapres/rc_panels.png
   mapres/round_tiles.png
   mapres/snow.png
   mapres/snow_mountain.png
@@ -1876,7 +1888,9 @@ set(EXPECTED_DATA
   rclient/audio/nonactive_wakeup.wv
   rclient/gui_logo.png
   rclient/icons/ascendclient_size.png
+  rclient/icons/bc_fake_icon.png
   rclient/icons/bc_icon.png
+  rclient/icons/bc_light_icon.png
   rclient/icons/chillerbotux_size.png
   rclient/icons/duckicon_size.png
   rclient/icons/kazioicon_size.png
@@ -2747,6 +2761,40 @@ endif()
 ########################################################################
 
 if(CLIENT)
+  if(LIVEKIT AND RNNOISE)
+    set(RNNOISE_DIR rushie-libs/rnnoise)
+    if(NOT EXISTS "${PROJECT_SOURCE_DIR}/${RNNOISE_DIR}/include/rnnoise.h" OR
+        NOT EXISTS "${PROJECT_SOURCE_DIR}/${RNNOISE_DIR}/src/rnnoise_data.c")
+      message(FATAL_ERROR "RNNoise sources or weights missing from rushie-libs. Update the submodule or configure with -DRNNOISE=OFF.")
+    endif()
+    set(RNNOISE_LICENSE ${RNNOISE_DIR}/COPYING)
+    add_library(rnnoise STATIC EXCLUDE_FROM_ALL
+      ${RNNOISE_DIR}/src/celt_lpc.c
+      ${RNNOISE_DIR}/src/denoise.c
+      ${RNNOISE_DIR}/src/kiss_fft.c
+      ${RNNOISE_DIR}/src/nnet.c
+      ${RNNOISE_DIR}/src/nnet_default.c
+      ${RNNOISE_DIR}/src/parse_lpcnet_weights.c
+      ${RNNOISE_DIR}/src/pitch.c
+      ${RNNOISE_DIR}/src/rnn.c
+      ${RNNOISE_DIR}/src/rnnoise_data.c
+      ${RNNOISE_DIR}/src/rnnoise_tables.c
+    )
+    target_include_directories(rnnoise
+      PUBLIC ${RNNOISE_DIR}/include
+      PRIVATE ${RNNOISE_DIR}/src
+    )
+    set_target_properties(rnnoise PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    set_property(TARGET rnnoise PROPERTY C_CLANG_TIDY "")
+    if(MSVC)
+      target_compile_definitions(rnnoise PRIVATE restrict=__restrict)
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+      # Keep the upstream SSE2 performance notice visible in -Werror builds.
+      target_compile_options(rnnoise PRIVATE -Wno-error=cpp)
+    endif()
+    list(APPEND TARGETS_DEP rnnoise)
+  endif()
+
   # Sources
   set_src(STEAMAPI_SRC GLOB_RECURSE src/steam
     # tidy-alphabetical-start
@@ -2932,6 +2980,8 @@ if(CLIENT)
     components/menus_start.h
     components/motd.cpp
     components/motd.h
+    components/multiview.cpp
+    components/multiview.h
     components/nameplates.cpp
     components/nameplates.h
     components/particles.cpp
@@ -2946,6 +2996,7 @@ if(CLIENT)
     components/rclient/adminpanel.h
     components/rclient/edgehelper.cpp
     components/rclient/edgehelper.h
+    components/rclient/entity_styles.cpp
     components/rclient/external/ddnet-custom-clients/custom_clients_ids.h
     components/rclient/external/miniaudio.h
     components/rclient/hud_editor.cpp
@@ -3033,7 +3084,6 @@ if(CLIENT)
     laser_data.h
     lineinput.cpp
     lineinput.h
-    multiview.cpp
     pickup_data.cpp
     pickup_data.h
     prediction/entities/character.cpp
@@ -3232,6 +3282,9 @@ if(CLIENT)
   if(LIVEKIT)
     list(APPEND LIBS_CLIENT livekit-shared)
   endif()
+  if(TARGET rnnoise)
+    list(APPEND LIBS_CLIENT rnnoise)
+  endif()
 
   if(TARGET_OS STREQUAL "windows")
     set(VERSION_EXECUTABLE "${CLIENT_EXECUTABLE}")
@@ -3373,6 +3426,9 @@ if(CLIENT)
 
   if(LIVEKIT)
     target_compile_definitions(game-client PRIVATE CONF_LIVEKIT)
+  endif()
+  if(TARGET rnnoise)
+    target_compile_definitions(game-client PRIVATE CONF_RNNOISE)
   endif()
 
   list(APPEND TARGETS_OWN game-client)
@@ -3543,11 +3599,11 @@ if(SERVER)
       ${SERVER_ICON}
       ${SERVER_VERSIONINFO}
       $<TARGET_OBJECTS:game-server-without-main>
-      # tidy-alphabetical-sort
+      # tidy-alphabetical-start
       $<TARGET_OBJECTS:engine-shared>
       $<TARGET_OBJECTS:game-shared>
       $<TARGET_OBJECTS:rust-bridge-shared>
-      # tidy-alphabetical-sort
+      # tidy-alphabetical-end
     )
   else()
     add_executable(game-server
@@ -3556,11 +3612,11 @@ if(SERVER)
       ${SERVER_ICON}
       ${SERVER_VERSIONINFO}
       $<TARGET_OBJECTS:game-server-without-main>
-      # tidy-alphabetical-sort
+      # tidy-alphabetical-start
       $<TARGET_OBJECTS:engine-shared>
       $<TARGET_OBJECTS:game-shared>
       $<TARGET_OBJECTS:rust-bridge-shared>
-      # tidy-alphabetical-sort
+      # tidy-alphabetical-end
     )
   endif()
   set_property(TARGET game-server
@@ -3648,6 +3704,7 @@ if(TOOLS)
       if(TOOL MATCHES "^map_render$" AND NOT EGL_FOUND)
         continue()
       endif()
+      set(TOOL_INCLUDE_DIRS)
       set(TOOL_DEPS ${DEPS})
       set(TOOL_LIBS ${LIBS})
       unset(EXTRA_TOOL_SRC)
@@ -3762,6 +3819,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     chunk_header_test.cpp
     color_test.cpp
     compression_test.cpp
+    console_test.cpp
     csv_test.cpp
     datafile_test.cpp
     dbg_test.cpp
@@ -3847,7 +3905,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
 
   add_custom_target(run_cxx_tests
     COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --gtest_brief=1 ${TESTRUNNER_ARGS}
-    COMMENT Running unit tests
+    COMMENT "Running unit tests"
     DEPENDS ${TARGET_TESTRUNNER}
     USES_TERMINAL
   )
@@ -3856,7 +3914,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
   )
   add_custom_target(run_cxx_tests_verbose
     COMMAND $<TARGET_FILE:${TARGET_TESTRUNNER}> --no-capture ${TESTRUNNER_ARGS}
-    COMMENT Running unit tests
+    COMMENT "Running unit tests"
     DEPENDS ${TARGET_TESTRUNNER}
     USES_TERMINAL
   )
@@ -4106,6 +4164,7 @@ set(CPACK_FILES
   license.txt
   steam_appid.txt
   ${COPY_FILES}
+  ${RNNOISE_LICENSE}
 )
 if(NOT TARGET_OS STREQUAL "emscripten")
   list(APPEND CPACK_FILES storage.cfg)
@@ -4126,6 +4185,9 @@ if(NOT DEV)
   install(DIRECTORY data DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ddnet COMPONENT data)
   if(TARGET game-client)
     install(TARGETS game-client DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT client)
+    if(TARGET rnnoise)
+      install(FILES ${RNNOISE_LICENSE} DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/doc/ddnet RENAME rnnoise-COPYING COMPONENT client)
+    endif()
   endif()
   if(STEAMAPI_KIND STREQUAL SHARED)
     install(TARGETS ${TARGET_STEAMAPI} DESTINATION ${CMAKE_INSTALL_LIBDIR}/ddnet COMPONENT client)
@@ -4175,6 +4237,10 @@ if(CLIENT AND DMGBUILD_FOUND)
   endif()
 
   set(DMG_TMPDIR pack_${CPACK_PACKAGE_FILE_NAME}_dmg)
+  if(TARGET rnnoise)
+    set(DMG_RNNOISE_LICENSE_COMMAND
+      COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/${RNNOISE_LICENSE} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/rnnoise-COPYING)
+  endif()
   set(DMG_MKDIRS
     # tidy-alphabetical-start
     ${CLIENT_EXECUTABLE}.app
@@ -4294,6 +4360,7 @@ if(CLIENT AND DMGBUILD_FOUND)
 
     # CLIENT
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/data ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/data
+    ${DMG_RNNOISE_LICENSE_COMMAND}
     COMMAND ${CMAKE_COMMAND} -E copy ${PROJECT_SOURCE_DIR}/other/icons/${CLIENT_EXECUTABLE}.icns ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/Resources/
     COMMAND ${CMAKE_COMMAND} -E copy bundle/client/Info.plist ${PROJECT_SOURCE_DIR}/other/bundle/client/PkgInfo ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:game-client> ${TARGET_TOOLS_FILES} ${DMG_TMPDIR}/${CLIENT_EXECUTABLE}.app/Contents/MacOS/
@@ -4327,6 +4394,7 @@ if(CLIENT AND DMGBUILD_FOUND)
       ${TARGET_STEAMAPI}
       ${PROJECT_BINARY_DIR}/bundle/client/Info.plist
       ${DMG_SERVER_DEPENDS}
+      ${RNNOISE_LICENSE}
       # tidy-alphabetical-start
       data
       other/bundle/client/PkgInfo

@@ -6,6 +6,13 @@
 
 #include <game/client/component.h>
 #include <game/client/components/chat.h>
+#include <game/map/map_renderer.h>
+
+#include <array>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace ChatThings
 {
@@ -18,6 +25,9 @@ namespace ChatThings
 
 class CRClient : public CComponent
 {
+	std::map<std::string, IGraphics::CTextureHandle> m_EntityTextures;
+	void UnloadEntityTextures();
+
 	//Find/Copy Skin
 	static void ConFindPlayerFromDdstats(IConsole::IResult *pResult, void *pUserData);
 	static void ConFindSkinFromDdstats(IConsole::IResult *pResult, void *pUserData);
@@ -109,7 +119,13 @@ class CRClient : public CComponent
 
 	// Fetch bestclient users
 	uint64_t m_LastBCFetchTime = 0;
-	std::vector<int> m_vBcUsers;
+	struct SBestClientUser
+	{
+		int ClientId;
+		bool IsFake;
+		bool IsLight;
+	};
+	std::vector<SBestClientUser> m_vBcUsers;
 	std::shared_ptr<IHttpRequest> m_pRClientBCFetchListTask = nullptr;
 	void FetchRclientBCFetchList();
 	void FinishRclientBCFetchList();
@@ -132,9 +148,6 @@ class CRClient : public CComponent
 	// Crash Client
 	static void ConCrashClientFunc(IConsole::IResult *pResult, void *pUserData);
 
-	// Send no translate
-	static void ConRcSayNoTranslate(IConsole::IResult *pResult, void *pUserData);
-
 	// Send Pos
 	static void ConRcSendMyPos(IConsole::IResult *pResult, void *pUserData);
 
@@ -150,6 +163,18 @@ class CRClient : public CComponent
 	static void ConAddFavoriteMap(IConsole::IResult *pResult, void *pUserData);
 	static void ConRemoveFavoriteMap(IConsole::IResult *pResult, void *pUserData);
 
+	// Mute by part nickname
+	std::vector<std::string> m_vFoeNameParts;
+	std::vector<std::string>::iterator FindFoeNamePart(const char *pPart);
+	static void ConAddFoePart(IConsole::IResult *pResult, void *pUserData);
+	static void ConRemoveFoePart(IConsole::IResult *pResult, void *pUserData);
+	static void ConFoeParts(IConsole::IResult *pResult, void *pUserData);
+
+	// Highlight players
+	static void ConHighlightPlayerAdd(IConsole::IResult *pResult, void *pUserData);
+	static void ConHighlightPlayerRemove(IConsole::IResult *pResult, void *pUserData);
+	static void ConHighlightPlayerList(IConsole::IResult *pResult, void *pUserData);
+
 public:
 	CRClient();
 	int Sizeof() const override { return sizeof(*this); }
@@ -161,6 +186,49 @@ public:
 	void OnStateChange(int NewState, int OldState) override;
 	void OnShutdown() override;
 	void OnNewSnapshot() override;
+
+	class CEntityStyle
+	{
+	public:
+		int m_Index;
+		char (&m_aImage)[256];
+		int &m_AutoRule;
+		unsigned &m_Color;
+	};
+	static constexpr int NUM_ENTITY_STYLES = 14;
+	static const std::array<CEntityStyle, NUM_ENTITY_STYLES> ms_aEntityStyles;
+	FCallbackEntityStyle CreateEntityStyleCallback(ERenderType Type);
+
+	class CEntityPreset
+	{
+	public:
+		class CTileStyle
+		{
+		public:
+			std::string m_Image;
+			int m_Rule = -1;
+			unsigned m_Color = 0xFF0000FF;
+		};
+		std::string m_Name;
+		bool m_Builtin = false;
+		unsigned m_Background = 0;
+		int m_Overlay = 100;
+		std::array<CTileStyle, NUM_ENTITY_STYLES> m_aTiles;
+
+		static CEntityPreset Capture(const char *pName);
+		bool Matches() const;
+		void Apply() const;
+	};
+
+	class CEntityPresets
+	{
+		std::optional<std::string> m_Source;
+
+	public:
+		std::vector<CEntityPreset> m_vPresets;
+		void Load(IStorage *pStorage);
+		bool Save(IStorage *pStorage, std::vector<CEntityPreset> vUpdated);
+	};
 
 	//Tracker
 	struct SPlayerList
@@ -181,18 +249,6 @@ public:
 
 	// Message Filter
 	const char *FilterMessage(const char *Message, bool IsChat = false, int ClientId = -1);
-
-	// Translate
-	class CLineTranslate
-	{
-	public:
-		CLineTranslate();
-		char m_aText[256];
-		int m_WorkId = -1; // 0-ChatSend
-		int m_JobIntVariable = -1;
-		std::shared_ptr<CTranslateResponse> m_pTranslateResponse;
-	};
-	void DoTranslateWork(CTranslateResponse &TranslatedClass, CLineTranslate &LineForTranslate);
 
 	// Version
 	std::shared_ptr<IHttpRequest> m_pRClientInfoTask = nullptr;
@@ -255,7 +311,7 @@ public:
 	void ChatCheckingMessages(CNetMsg_Sv_Chat *pMsg);
 
 	// Anti UnSpec
-	bool AntiUnSpec();
+	bool ChatDoAntiUnSpec(const char *pLine);
 	bool m_ConfirmUnSpec = false;
 
 	// Sorting players
@@ -306,6 +362,9 @@ public:
 	void RemoveFavoriteMap(const char *MapName, int64_t Timestamp = -1);
 	void RemoveFavoriteMapByIndex(int Index);
 	bool IsMapFavorite(const char *MapName);
+
+	// Mute by part nickname
+	bool MatchesFoeNamePart(const char *pName) const;
 };
 
 #endif // GAME_CLIENT_COMPONENTS_RCLIENT_RCLIENT_H

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -66,23 +67,38 @@
 #include <livekit/livekit.h>
 #endif
 
+#ifdef CONF_RNNOISE
+struct DenoiseState;
+#endif
+
 class CRCVoiceChat : public CComponent
 {
 public:
+	enum class ENoiseSuppression
+	{
+		INACTIVE = -1,
+		WEBRTC = 0,
+		RNNOISE = 1,
+		OFF,
+	};
+
 	enum class EPlayerVoiceState
 	{
 		DISCONNECTED,
 		CONNECTED,
 		MUTED,
 		SPEAKING,
+		DEAFENED,
 	};
 
 	struct SParticipant
 	{
 		std::string m_Identity;
 		std::string m_Name;
+		bool m_Deafened = false;
 		bool m_Talking = false;
-		int m_MuteReason = 0; // VoiceLogic::EMuteReason, MUTE_NONE means audible
+		bool m_Audible = false; // Playback is enabled and at least one track has nonzero gains.
+		int m_MuteReason = 0; // VoiceLogic::EMuteReason (before distance attenuation).
 		bool m_Speaking = false; // Incoming audio activity, including locally muted voices.
 		std::chrono::steady_clock::time_point m_SpeakingStartedAt;
 		std::chrono::steady_clock::time_point m_LastSoundUntil;
@@ -136,6 +152,8 @@ private:
 	void SetAudioError(const char *pError);
 
 #ifdef CONF_LIVEKIT
+	static constexpr const char *DEAFENED_ATTRIBUTE = "rushie.deafened";
+
 	enum class EEventType
 	{
 		ParticipantJoined,
@@ -152,6 +170,7 @@ private:
 		std::string m_Name;
 		std::vector<std::string> m_vIdentities;
 		std::string m_Metadata;
+		bool m_Deafened = false;
 	};
 
 	void PushEvent(SEvent Event);
@@ -174,6 +193,7 @@ private:
 	int LocalClientId() const;
 	void UpdateMetadata();
 	void MetadataThread(int ClientId);
+	void UpdateDeafened();
 
 	static constexpr int MAX_CONNECT_FAILURES = 3;
 
@@ -236,6 +256,9 @@ private:
 	static void DeviceNotification(const ma_device_notification *pNotification);
 	void StartAudio(const std::string &MicDevice, const std::string &PlayoutDevice);
 	void StartAudioProcessing(bool MicrophoneTest = false);
+	ENoiseSuppression RequestedNoiseSuppression(bool MicrophoneTest) const;
+	void ConfigureNoiseSuppression(bool MicrophoneTest, ENoiseSuppression Requested);
+	void ResetAudioProcessing();
 	void MicrophoneTestThread(const std::string &MicDevice, const std::string &PlayoutDevice);
 	void StartAudioThread();
 	void AudioThread();
@@ -254,6 +277,9 @@ private:
 			Ev.m_Identity = Participant.identity();
 			Ev.m_Name = Participant.name();
 			Ev.m_Metadata = Participant.metadata();
+			const auto &Attributes = Participant.attributes();
+			const auto It = Attributes.find(DEAFENED_ATTRIBUTE);
+			Ev.m_Deafened = It != Attributes.end() && It->second == "1";
 			m_pVoice->PushEvent(std::move(Ev));
 		}
 
@@ -289,11 +315,12 @@ private:
 
 		void onConnectionStateChanged(livekit::Room &Room, const livekit::ConnectionStateChangedEvent &Event) override
 		{
+			if(Event.state == livekit::ConnectionState::Connected && m_pVoice->m_Reconnecting)
+				m_pVoice->m_DeafenedNeedsRepublish = true;
 			m_pVoice->m_Reconnecting = Event.state == livekit::ConnectionState::Reconnecting;
 			if(Event.state == livekit::ConnectionState::Reconnecting)
 			{
-				m_pVoice->m_PttHeld = false;
-				m_pVoice->m_PttTail.Cancel();
+				m_pVoice->ResetTransmissionInput();
 				m_pVoice->PushEvent({EEventType::ActiveSpeakers});
 			}
 			if(Event.state == livekit::ConnectionState::Connected)
@@ -305,14 +332,14 @@ private:
 		void onReconnecting(livekit::Room &Room, const livekit::ReconnectingEvent &Event) override
 		{
 			m_pVoice->m_Reconnecting = true;
-			m_pVoice->m_PttHeld = false;
-			m_pVoice->m_PttTail.Cancel();
+			m_pVoice->ResetTransmissionInput();
 			m_pVoice->PushEvent({EEventType::ActiveSpeakers});
 			m_ParticipantsSnapshotted = false;
 		}
 
 		void onReconnected(livekit::Room &Room, const livekit::ReconnectedEvent &Event) override
 		{
+			m_pVoice->m_DeafenedNeedsRepublish = true;
 			m_pVoice->m_Reconnecting = false;
 			SnapshotParticipants(Room);
 			dbg_msg("voicechat", "reconnected");
@@ -323,8 +350,7 @@ private:
 			m_pVoice->m_Cancelled = true;
 			m_pVoice->m_Connected = false;
 			m_pVoice->m_Reconnecting = false;
-			m_pVoice->m_PttHeld = false;
-			m_pVoice->m_PttTail.Cancel();
+			m_pVoice->ResetTransmissionInput();
 			m_pVoice->PushEvent({EEventType::Disconnected});
 			dbg_msg("voicechat", "disconnected (reason %d)", (int)Event.reason);
 		}
@@ -353,6 +379,13 @@ private:
 		}
 
 		void onParticipantMetadataChanged(livekit::Room &Room, const livekit::ParticipantMetadataChangedEvent &Event) override
+		{
+			SnapshotParticipants(Room);
+			if(Event.participant)
+				PushParticipant(*Event.participant);
+		}
+
+		void onParticipantAttributesChanged(livekit::Room &Room, const livekit::ParticipantAttributesChangedEvent &Event) override
 		{
 			SnapshotParticipants(Room);
 			if(Event.participant)
@@ -450,12 +483,24 @@ private:
 	int m_PingMs = -1;
 	std::shared_ptr<livekit::AudioSource> m_pMicSource;
 	std::unique_ptr<livekit::AudioProcessingModule> m_pAudioProcessing;
+	std::atomic<ENoiseSuppression> m_RequestedNoiseSuppression{ENoiseSuppression::RNNOISE};
+	std::atomic<ENoiseSuppression> m_ActiveNoiseSuppression{ENoiseSuppression::INACTIVE};
+	std::atomic<unsigned> m_RnnoiseFrames{0};
+	ENoiseSuppression m_LastNoiseSuppressionRequest = ENoiseSuppression::INACTIVE;
+#ifdef CONF_RNNOISE
+	struct SRnnoiseDeleter
+	{
+		void operator()(DenoiseState *pState) const;
+	};
+	std::unique_ptr<DenoiseState, SRnnoiseDeleter> m_pRnnoise;
+#endif
 	std::thread m_AudioThread;
 	std::atomic<bool> m_StopAudio{true};
 	std::atomic<bool> m_MicFailed{false};
 	std::atomic<float> m_MicGain{1.0f};
 	std::atomic<bool> m_MicrophoneTesting{false};
 	std::atomic<bool> m_MicrophoneTestListen{false};
+	std::atomic<bool> m_MicrophoneTestBypassNoiseSuppression{false};
 	std::atomic<float> m_MicrophoneTestLevel{0.0f};
 	float m_MicrophoneTestLastVisible = -1.0f;
 	std::string m_TestMicDevice;
@@ -492,11 +537,20 @@ private:
 	std::atomic<bool> m_FullMuted{false};
 	std::atomic<bool> m_Deafened{false};
 	std::atomic<bool> m_PttHeld{false};
-	VoiceLogic::CPttTail m_PttTail;
+	VoiceLogic::CTransmitTail m_PttTail;
+	std::atomic<int> m_VoiceActivationThreshold{0}; // dBFS, or zero when disabled.
+	VoiceLogic::CTransmitTail m_VoiceActivationTail;
 	bool m_Initialized = false;
+	void ShutdownRuntime();
 
 	void ApplyMicState();
+	void ResetTransmissionInput();
+	void SetVoiceActivationThreshold(int Threshold);
+	void UpdateVoiceActivation(float Peak);
+	bool VoiceInputAllowed() const;
+	bool CanTransmit() const;
 	bool PttActive() const;
+	bool TransmissionRequested(bool VoiceActivation) const;
 	std::string RoomNameFromAddress() const;
 	bool m_ManualDisconnect = false;
 	float m_NextAutoConnect = 0.0f;
@@ -510,6 +564,12 @@ private:
 	std::atomic<bool> m_MetadataBusy{false};
 	int m_MetadataRequestedClientId = -1; // Game thread; result is read after joining the worker.
 	VoiceLogic::CMetadataRetry m_MetadataRetry;
+
+	std::future<void> m_DeafenedUpdate;
+	std::atomic<bool> m_DeafenedNeedsRepublish{false};
+	bool m_RequestedDeafened = false;
+	std::optional<bool> m_PublishedDeafened = false;
+	VoiceLogic::CMetadataRetry m_DeafenedRetry;
 	// When the current reconnect started, to give up on a stuck one.
 	std::atomic<float> m_ReconnectingSince{0.0f};
 
@@ -549,7 +609,10 @@ public:
 	bool MicrophoneTesting() const;
 	bool MicrophoneTestListening() const;
 	void SetMicrophoneTestListening(bool Listen);
+	bool MicrophoneTestBypassNoiseSuppression() const;
+	void ToggleMicrophoneTestNoiseSuppressionBypass();
 	float MicrophoneTestLevel() const;
+	ENoiseSuppression ActiveNoiseSuppression() const;
 	int ClientIdOf(const std::string &Identity) const;
 
 	using SUserSettings = VoiceLogic::SUserSettings;
