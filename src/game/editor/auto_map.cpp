@@ -50,17 +50,17 @@ CAutomapper::CAutomapper(CEditorMap *pMap) :
 {
 }
 
-void CAutomapper::Load(const char *pTileName)
+void CAutomapper::LoadFromStorage(const char *pTileName, IStorage *pStorage)
 {
 	char aPath[IO_MAX_PATH_LENGTH];
 	str_format(aPath, sizeof(aPath), "editor/automap/%s.rules", pTileName);
-	if(!Storage()->FileExists(aPath, IStorage::TYPE_ALL))
+	if(!pStorage->FileExists(aPath, IStorage::TYPE_ALL))
 	{
 		return; // Avoid error message if no rules exist
 	}
 
 	CLineReader LineReader;
-	if(!LineReader.OpenFile(Storage()->OpenFile(aPath, IOFLAG_READ, IStorage::TYPE_ALL)))
+	if(!LineReader.OpenFile(pStorage->OpenFile(aPath, IOFLAG_READ, IStorage::TYPE_ALL)))
 	{
 		log_error("editor/automap", "Failed to load rules from '%s'", aPath);
 		return;
@@ -391,6 +391,17 @@ const char *CAutomapper::GetConfigName(int Index) const
 	return m_vConfigs[Index].m_aName;
 }
 
+int CAutomapper::BrushTile(int ConfigId) const
+{
+	if(ConfigId < 0 || ConfigId >= ConfigNamesNum())
+		return TILE_AIR;
+	// A clear-only first run expects a painted layer. The next run supplies its base tile.
+	const auto &vRuns = m_vConfigs[ConfigId].m_vRuns;
+	if(vRuns.size() < 2 || vRuns[0].m_vIndexRules.size() != 1 || vRuns[0].m_vIndexRules[0].m_Id != TILE_AIR || vRuns[1].m_vIndexRules.empty())
+		return TILE_AIR;
+	return vRuns[1].m_vIndexRules[0].m_Id;
+}
+
 void CAutomapper::ProceedLocalized(CLayerTiles *pLayer, CLayerTiles *pGameLayer, int ReferenceId, int ConfigId, int Seed, int X, int Y, int Width, int Height)
 {
 	if(!m_FileLoaded || pLayer->m_Readonly || ConfigId < 0 || ConfigId >= (int)m_vConfigs.size())
@@ -469,6 +480,7 @@ void CAutomapper::AutoMap(CLayerTiles *pLayer, const CLayerTiles *pReadLayer, co
 {
 	const int LayerWidth = pLayer->m_Width;
 	const int LayerHeight = pLayer->m_Height;
+	CEditorMap *pMap = pLayer->Map(); // Temporary entity layers have no editor map.
 
 	for(int y = 0; y < LayerHeight; y++)
 	{
@@ -476,7 +488,8 @@ void CAutomapper::AutoMap(CLayerTiles *pLayer, const CLayerTiles *pReadLayer, co
 		{
 			CTile *pTile = &(pLayer->m_pTiles[y * LayerWidth + x]);
 			const CTile *pReadTile = &(pReadLayer->m_pTiles[y * LayerWidth + x]);
-			pLayer->Map()->OnModify();
+			if(pMap)
+				pMap->OnModify();
 
 			for(size_t i = 0; i < pRun->m_vIndexRules.size(); ++i)
 			{
@@ -488,7 +501,8 @@ void CAutomapper::AutoMap(CLayerTiles *pLayer, const CLayerTiles *pReadLayer, co
 						CTile Previous = *pTile;
 						pTile->m_Index = 0;
 						pTile->m_Flags = pIndexRule->m_Flag;
-						pLayer->RecordStateChange(x, y, Previous, *pTile);
+						if(pMap)
+							pLayer->RecordStateChange(x, y, Previous, *pTile);
 						continue;
 					}
 
@@ -557,7 +571,8 @@ void CAutomapper::AutoMap(CLayerTiles *pLayer, const CLayerTiles *pReadLayer, co
 					CTile Previous = *pTile;
 					pTile->m_Index = pIndexRule->m_Id;
 					pTile->m_Flags = pIndexRule->m_Flag;
-					pLayer->RecordStateChange(x, y, Previous, *pTile);
+					if(pMap)
+						pLayer->RecordStateChange(x, y, Previous, *pTile);
 				}
 			}
 		}

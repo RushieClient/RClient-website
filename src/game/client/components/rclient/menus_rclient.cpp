@@ -5,18 +5,22 @@
 #include <base/types.h>
 
 #include <engine/font_icons.h>
+#include <engine/storage.h>
 
 #include <game/client/animstate.h>
 #include <game/client/components/menus.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui_listbox.h>
+#include <game/editor/auto_map.h>
 #include <game/localization.h>
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 enum
@@ -939,6 +943,12 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	}
 
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
+	s_SectionBoxes.back().h = Column.y - s_SectionBoxes.back().y;
+
+	// ***** Custom entities ***** //
+	Column.HSplitTop(MarginBetweenSections, nullptr, &Column);
+	s_SectionBoxes.push_back(Column);
+	RenderSettingsRClientEntities(Column);
 	s_SectionBoxes.back().h = Column.y - s_SectionBoxes.back().y;
 
 	// ***** RightView ***** //
@@ -1868,6 +1878,238 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	ScrollRegion.h = 0.0f;
 	s_ScrollRegion.AddRect(ScrollRegion);
 	s_ScrollRegion.End();
+}
+
+class CMenus::CEntitySettings
+{
+	std::set<std::string> m_Images;
+
+public:
+	int m_Tab = 0;
+	CButtonContainer m_aTabs[2];
+	CScrollRegion m_aScroll[4];
+	CUi::SDropDownState m_aDropDown[4];
+	CLineInputBuffered<64> m_Name;
+	CButtonContainer m_Save, m_Delete, m_ResetColor, m_Refresh, m_ResetStyles, m_Automap;
+	CUi::SConfirmPopupContext m_Confirm;
+	CRClient::CEntityPresets m_PresetFile;
+	int m_Preset = -1;
+	int m_PendingDelete = -1;
+	int m_Tile = 0;
+	CAutomapper m_Mapper{nullptr};
+	std::string m_LoadedImage;
+	std::vector<const char *> m_vpPresetNames, m_vpImages, m_vpRules;
+
+	void Refresh(IStorage *pStorage)
+	{
+		m_PresetFile.Load(pStorage);
+		m_vpPresetNames.clear();
+		m_Preset = -1;
+		m_PendingDelete = -1;
+		m_LoadedImage.clear();
+		m_Images.clear();
+		pStorage->ListDirectory(IStorage::TYPE_ALL, "mapres", [](const char *pName, int IsDir, int, void *pUser) {
+			if(IsDir == 0 && str_length(pName) > 4 && str_endswith(pName, ".png"))
+				static_cast<CEntitySettings *>(pUser)->m_Images.emplace(pName, str_length(pName) - 4);
+			return 0; }, this);
+		m_vpImages = {nullptr};
+		for(const auto &Name : m_Images)
+			m_vpImages.push_back(Name.c_str());
+	}
+
+	void LoadRules(IStorage *pStorage, const char *pImage)
+	{
+		m_LoadedImage = pImage;
+		m_Mapper.Unload();
+		m_Mapper.LoadFromStorage(pImage, pStorage);
+		m_vpRules = {nullptr};
+		for(int Rule = 0; Rule < m_Mapper.ConfigNamesNum(); ++Rule)
+			m_vpRules.push_back(m_Mapper.GetConfigName(Rule));
+	}
+};
+
+void CMenus::RenderSettingsRClientEntities(CUIRect &Column)
+{
+	if(!m_pEntitySettings)
+		m_pEntitySettings = std::make_shared<CEntitySettings>();
+	auto &State = *m_pEntitySettings;
+	CUIRect Button, Label;
+	Column.HSplitTop(HeadlineHeight, &Label, &Column);
+	Ui()->DoLabel(&Label, RCLocalize("Custom entities", "RClient"), HeadlineFontSize, TEXTALIGN_MC);
+	Column.HSplitTop(Margin, &Label, &Column);
+	Ui()->DoLabel(&Label, RCLocalize("Full ai vibecoded", "RClient"), Margin, TEXTALIGN_MC);
+	Column.HSplitTop(MarginSmall, nullptr, &Column);
+	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcEntitiesEnabled, RCLocalize("Enable custom entities", "RClient"), &g_Config.m_RcEntitiesEnabled, &Column, LineSize);
+	const float TabHeight = TabHeightEditBox(4);
+	bool PresetChanged = false;
+	if(g_Config.m_RcEntitiesEnabled != 0)
+	{
+		if(State.m_PresetFile.m_vPresets.empty())
+			State.Refresh(Storage());
+		const char *apTabNames[] = {RCLocalize("Presets", "RClient"), RCLocalize("Tiles", "RClient")};
+		DoMenuSettingsBar(&Column, apTabNames, std::size(apTabNames), State.m_aTabs, State.m_Tab, LineSize);
+		Column.HSplitTop(MarginSmall, nullptr, &Column);
+		CUIRect Tab;
+		Column.HSplitTop(TabHeight, &Tab, &Column);
+		auto DropDown = [&](int Row, const char *pLabel, int Current, auto &Names) {
+			Tab.HSplitTop(LineSize, &Button, &Tab);
+			Button.VSplitLeft(Button.w / 3.0f, &Label, &Button);
+			Ui()->DoLabel(&Label, pLabel, FontSize, TEXTALIGN_ML);
+			State.m_aDropDown[Row].m_SelectionPopupContext.m_pScrollRegion = &State.m_aScroll[Row];
+			Tab.HSplitTop(MarginExtraSmall, nullptr, &Tab);
+			return Ui()->DoDropDown(&Button, Current, std::data(Names), std::size(Names), State.m_aDropDown[Row]);
+		};
+
+		if(State.m_Tab == 0)
+		{
+			const auto &vPresets = State.m_PresetFile.m_vPresets;
+			auto &vpNames = State.m_vpPresetNames;
+			if(vpNames.empty())
+			{
+				for(const auto &Preset : vPresets)
+					vpNames.push_back(Preset.m_Name.c_str());
+			}
+			if(State.m_Preset < 0 || !vPresets[State.m_Preset].Matches())
+			{
+				const auto Match = std::find_if(vPresets.begin(), vPresets.end(), [](const auto &Preset) { return Preset.Matches(); });
+				State.m_Preset = Match == vPresets.end() ? -1 : (int)(Match - vPresets.begin());
+			}
+			const bool Custom = State.m_Preset < 0;
+			if(Custom)
+				vpNames.push_back(Localize("Custom"));
+			const int SelectedPreset = DropDown(0, RCLocalize("Preset", "RClient"), Custom ? (int)vPresets.size() : State.m_Preset, vpNames);
+			if(Custom)
+				vpNames.pop_back();
+			if(SelectedPreset != State.m_Preset && SelectedPreset < (int)vPresets.size())
+			{
+				State.m_Preset = SelectedPreset;
+				vPresets[State.m_Preset].Apply();
+				PresetChanged = true;
+			}
+
+			Tab.HSplitTop(LineSize, &Button, &Tab);
+			State.m_Name.SetEmptyText(RCLocalize("Preset name", "RClient"));
+			Ui()->DoEditBox(&State.m_Name, &Button, EditBoxFontSize);
+			Tab.HSplitTop(MarginExtraSmall, nullptr, &Tab);
+
+			char aName[64];
+			str_copy(aName, str_utf8_skip_whitespaces(State.m_Name.GetString()));
+			str_utf8_trim_right(aName);
+			const bool CanSave = aName[0] != '\0' && str_utf8_comp_nocase(aName, Localize("Custom")) != 0 &&
+					     std::none_of(vpNames.begin(), vpNames.end(), [&](const char *pName) { return str_utf8_comp_nocase(aName, pName) == 0; });
+			const bool CanDelete = State.m_Preset >= 0 && !vPresets[State.m_Preset].m_Builtin;
+			Tab.HSplitTop(LineSize, &Button, &Tab);
+			Button.VSplitMid(&Label, &Button, MarginSmall);
+			const bool Save = DoButton_Menu(&State.m_Save, Localize("Save"), CanSave ? 0 : -1, &Label) && CanSave;
+			if(DoButton_Menu(&State.m_Delete, Localize("Delete"), CanDelete ? 0 : -1, &Button) && CanDelete)
+			{
+				State.m_PendingDelete = State.m_Preset;
+				State.m_Confirm.Reset();
+				State.m_Confirm.YesNoButtons();
+				str_format(State.m_Confirm.m_aMessage, sizeof(State.m_Confirm.m_aMessage), RCLocalize("Delete preset '%s'?", "RClient"), vPresets[State.m_Preset].m_Name.c_str());
+				Ui()->ShowPopupConfirm(Ui()->MouseX(), Button.y + Button.h, &State.m_Confirm);
+			}
+			const bool Delete = State.m_Confirm.m_Result == CUi::SConfirmPopupContext::CONFIRMED && CanDelete && State.m_Preset == State.m_PendingDelete;
+			if(Save || Delete)
+			{
+				auto vUpdated = vPresets;
+				if(Delete)
+					vUpdated.erase(vUpdated.begin() + State.m_Preset);
+				else
+					vUpdated.push_back(CRClient::CEntityPreset::Capture(aName));
+				if(State.m_PresetFile.Save(Storage(), std::move(vUpdated)))
+				{
+					vpNames.clear();
+					State.m_Preset = Delete ? -1 : (int)vPresets.size() - 1;
+					State.m_Name.Clear();
+				}
+				else
+					PopupMessage(RCLocalize("Could not save entity presets", "RClient"), RCLocalize("Check rc_entity_presets.json and press Refresh.", "RClient"), Localize("Ok"));
+			}
+			if(State.m_Confirm.m_Result != CUi::SConfirmPopupContext::UNSET)
+				State.m_Confirm.Reset();
+			Tab.HSplitTop(MarginExtraSmall, nullptr, &Tab);
+			Tab.HSplitTop(LineSize, &Button, &Tab);
+			Ui()->DoScrollbarOption(&g_Config.m_ClOverlayEntities, &g_Config.m_ClOverlayEntities, &Button, Localize("Overlay entities"), 0, 100);
+		}
+		else
+		{
+			const char *apReferences[] = {
+				RCLocalize("Hookable", "RClient"),
+				RCLocalize("Death", "RClient"),
+				RCLocalize("Unhookable", "RClient"),
+				RCLocalize("Freeze", "RClient"),
+				RCLocalize("Unfreeze", "RClient"),
+				RCLocalize("Deep Freeze", "RClient"),
+				RCLocalize("Deep Unfreeze", "RClient"),
+				RCLocalize("Live Freeze", "RClient"),
+				RCLocalize("Live Unfreeze", "RClient"),
+				RCLocalize("Hookthrough", "RClient"),
+				RCLocalize("Tele In (red)", "RClient"),
+				RCLocalize("Tele In (blue)", "RClient"),
+				RCLocalize("Tele Out", "RClient"),
+				RCLocalize("Tele Checkpoint", "RClient"),
+			};
+			static_assert(std::size(apReferences) == CRClient::NUM_ENTITY_STYLES);
+			State.m_Tile = DropDown(1, RCLocalize("Reference", "RClient"), State.m_Tile, apReferences);
+			const auto &Style = CRClient::ms_aEntityStyles[State.m_Tile];
+
+			auto &vpImages = State.m_vpImages;
+			vpImages[0] = RCLocalize("None", "RClient");
+			const std::string_view ImageName = Style.m_aImage;
+			const auto Image = std::lower_bound(vpImages.begin() + 1, vpImages.end(), ImageName);
+			const int Current = Image != vpImages.end() && *Image == ImageName ? (int)(Image - vpImages.begin()) : 0;
+			const int Selected = DropDown(2, RCLocalize("Image", "RClient"), Current, vpImages);
+			if(Selected != Current)
+			{
+				str_copy(Style.m_aImage, Selected != 0 ? vpImages[Selected] : "");
+				Style.m_AutoRule = -1;
+			}
+
+			if(Selected != 0)
+			{
+				if(State.m_LoadedImage != Style.m_aImage)
+					State.LoadRules(Storage(), Style.m_aImage);
+				State.m_vpRules[0] = RCLocalize("None", "RClient");
+				const int Rule = Style.m_AutoRule < State.m_Mapper.ConfigNamesNum() ? Style.m_AutoRule + 1 : 0;
+				const int NewRule = DropDown(3, RCLocalize("Auto Rule", "RClient"), Rule, State.m_vpRules);
+				if(NewRule != Rule)
+					Style.m_AutoRule = NewRule - 1;
+
+				DoButton_ColorPickerAutoVMargin(&State.m_ResetColor, Localize("Color"), &Style.m_Color, ColorRGBA(1.0f, 1.0f, 1.0f), &Tab, LineSize, true);
+			}
+		}
+
+		Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
+		Column.HSplitTop(LineSize, &Button, &Column);
+		Button.VSplitMid(&Label, &Button, MarginSmall);
+		if(DoButton_Menu(&State.m_Refresh, RCLocalize("Refresh", "RClient"), 0, &Label))
+			State.Refresh(Storage());
+		if(DoButton_Menu(&State.m_ResetStyles, RCLocalize("Reset all", "RClient"), 0, &Button))
+		{
+			for(const auto &Tile : CRClient::ms_aEntityStyles)
+			{
+				Tile.m_aImage[0] = '\0';
+				Tile.m_AutoRule = -1;
+				Tile.m_Color = 0xFF0000FF;
+			}
+		}
+	}
+	else
+	{
+		Column.HSplitTop(TabHeightLine(2) + MarginSmall + TabHeight + MarginExtraSmall, nullptr, &Column);
+	}
+	if(Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK)
+	{
+		Column.HSplitTop(MarginSmall, nullptr, &Column);
+		Column.HSplitTop(LineSize, &Button, &Column);
+		if(DoButton_Menu(&State.m_Automap, g_Config.m_RcEntitiesEnabled != 0 ? RCLocalize("Automap", "RClient") : Localize("Apply"), 0, &Button) || PresetChanged)
+		{
+			GameClient()->m_MapLayersBackground.ReloadLayers();
+			GameClient()->m_MapLayersForeground.ReloadLayers();
+		}
+	}
+	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
 }
 
 void CMenus::RenderSettingsRClientRcon(CUIRect MainView)

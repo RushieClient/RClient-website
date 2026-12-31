@@ -32,6 +32,7 @@ public:
 	void OnInit() override;
 	void OnRender() override;
 	void OnMapLoad() override;
+	void ReloadLayers(std::optional<FCallbackMapRendererInit> ProgressBarCallback = std::nullopt);
 
 	virtual CCamera *GetCurCamera();
 

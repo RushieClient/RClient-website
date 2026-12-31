@@ -6,7 +6,11 @@
 
 #include <game/client/component.h>
 #include <game/client/components/chat.h>
+#include <game/map/map_renderer.h>
 
+#include <array>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +25,9 @@ namespace ChatThings
 
 class CRClient : public CComponent
 {
+	std::map<std::string, IGraphics::CTextureHandle> m_EntityTextures;
+	void UnloadEntityTextures();
+
 	//Find/Copy Skin
 	static void ConFindPlayerFromDdstats(IConsole::IResult *pResult, void *pUserData);
 	static void ConFindSkinFromDdstats(IConsole::IResult *pResult, void *pUserData);
@@ -177,6 +184,49 @@ public:
 	void OnStateChange(int NewState, int OldState) override;
 	void OnShutdown() override;
 	void OnNewSnapshot() override;
+
+	class CEntityStyle
+	{
+	public:
+		int m_Index;
+		char (&m_aImage)[256];
+		int &m_AutoRule;
+		unsigned &m_Color;
+	};
+	static constexpr int NUM_ENTITY_STYLES = 14;
+	static const std::array<CEntityStyle, NUM_ENTITY_STYLES> ms_aEntityStyles;
+	FCallbackEntityStyle CreateEntityStyleCallback(ERenderType Type);
+
+	class CEntityPreset
+	{
+	public:
+		class CTileStyle
+		{
+		public:
+			std::string m_Image;
+			int m_Rule = -1;
+			unsigned m_Color = 0xFF0000FF;
+		};
+		std::string m_Name;
+		bool m_Builtin = false;
+		unsigned m_Background = 0;
+		int m_Overlay = 100;
+		std::array<CTileStyle, NUM_ENTITY_STYLES> m_aTiles;
+
+		static CEntityPreset Capture(const char *pName);
+		bool Matches() const;
+		void Apply() const;
+	};
+
+	class CEntityPresets
+	{
+		std::optional<std::string> m_Source;
+
+	public:
+		std::vector<CEntityPreset> m_vPresets;
+		void Load(IStorage *pStorage);
+		bool Save(IStorage *pStorage, std::vector<CEntityPreset> vUpdated);
+	};
 
 	//Tracker
 	struct SPlayerList

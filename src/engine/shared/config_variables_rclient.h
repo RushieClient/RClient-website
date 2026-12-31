@@ -263,3 +263,23 @@ MACRO_CONFIG_INT(RcVoiceSuperVolume, rc_voice_super_volume, 100, 0, 200, CFGFLAG
 
 // Entities
 MACRO_CONFIG_INT(RcHookthroughAlpha, rc_hookthrough_alpha, 100, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Opacity of hookthrough walls in entities (0 invisible, 100 fully visible)")
+MACRO_CONFIG_INT(RcEntitiesEnabled, rc_entities_enabled, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Enable custom automapped entities on map load")
+#define MACRO_CONFIG_ENTITY(Name, ScriptName, Description) \
+	MACRO_CONFIG_STR(Name, ScriptName, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Map image for " Description) \
+	MACRO_CONFIG_INT(Name##Rule, ScriptName##_rule, -1, -1, 0, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Auto rule for " Description " (-1 = none)") \
+	MACRO_CONFIG_COL(Name##Color, ScriptName##_color, 0xFF0000FF, CFGFLAG_CLIENT | CFGFLAG_SAVE | CFGFLAG_COLALPHA, "Color of " Description)
+MACRO_CONFIG_ENTITY(RcEntitiesHookable, rc_entities_hookable, "hookable tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesDeath, rc_entities_death, "death tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesUnhookable, rc_entities_unhookable, "unhookable tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesFreeze, rc_entities_freeze, "freeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesUnfreeze, rc_entities_unfreeze, "unfreeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesDeepFreeze, rc_entities_deep_freeze, "deep freeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesDeepUnfreeze, rc_entities_deep_unfreeze, "deep unfreeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesLiveFreeze, rc_entities_live_freeze, "live freeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesLiveUnfreeze, rc_entities_live_unfreeze, "live unfreeze tiles")
+MACRO_CONFIG_ENTITY(RcEntitiesHookthrough, rc_entities_hookthrough, "hookthrough walls")
+MACRO_CONFIG_ENTITY(RcEntitiesTeleIn, rc_entities_tele_in, "red teleporter entrances")
+MACRO_CONFIG_ENTITY(RcEntitiesTeleInBlue, rc_entities_tele_in_blue, "blue teleporter entrances")
+MACRO_CONFIG_ENTITY(RcEntitiesTeleOut, rc_entities_tele_out, "teleporter exits")
+MACRO_CONFIG_ENTITY(RcEntitiesTeleCheck, rc_entities_tele_check, "teleporter checkpoints")
+#undef MACRO_CONFIG_ENTITY

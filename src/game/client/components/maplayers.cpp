@@ -44,7 +44,13 @@ void CMapLayers::OnMapLoad()
 
 	m_EnvEvaluator = CEnvelopeState(m_pLayers->Map(), m_OnlineOnly);
 	m_EnvEvaluator.OnInterfacesInit(GameClient());
-	m_MapRenderer.Load(m_Type, m_pLayers, m_pImages, &m_EnvEvaluator, ProgressBarCallback, true);
+	ReloadLayers(ProgressBarCallback);
+}
+
+void CMapLayers::ReloadLayers(std::optional<FCallbackMapRendererInit> ProgressBarCallback)
+{
+	const auto EntityStyle = GameClient()->m_RClient.CreateEntityStyleCallback(m_Type);
+	m_MapRenderer.Load(m_Type, m_pLayers, m_pImages, &m_EnvEvaluator, ProgressBarCallback, true, EntityStyle);
 }
 
 void CMapLayers::OnRender()

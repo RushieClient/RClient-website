@@ -283,6 +283,7 @@ void CRClient::OnStateChange(int NewState, int OldState)
 
 void CRClient::OnShutdown()
 {
+	UnloadEntityTextures();
 }
 
 void CRClient::OnNewSnapshot()

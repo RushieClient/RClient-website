@@ -28,6 +28,7 @@
 #include <game/voting.h>
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -897,6 +898,9 @@ private:
 	void RenderSettingsRClient(CUIRect MainView);
 	void RenderSettingsRClientVoiceUsers(CUIRect MainView);
 	void RenderSettingsRClientSettings(CUIRect MainView);
+	class CEntitySettings;
+	std::shared_ptr<CEntitySettings> m_pEntitySettings;
+	void RenderSettingsRClientEntities(CUIRect &Column);
 	void RenderSettingsRClientRcon(CUIRect MainView);
 	void RenderSettingsRClientChatBinds(CUIRect MainView);
 	void RenderSettingsRClientInfo(CUIRect MainView);

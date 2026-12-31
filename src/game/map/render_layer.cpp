@@ -1491,6 +1491,29 @@ bool CRenderLayerQuads::DoRender(const CRenderLayerParams &Params)
 CRenderLayerEntityBase::CRenderLayerEntityBase(int GroupId, int LayerId, int Flags, const CMapItemLayerTilemap *pLayerTilemap) :
 	CRenderLayerTile(GroupId, LayerId, Flags, pLayerTilemap) {}
 
+ColorRGBA CRenderLayerEntityBase::GetRenderColor(const CRenderLayerParams &Params) const
+{
+	ColorRGBA Color = m_Style.m_pColor ? color_cast<ColorRGBA>(ColorHSLA(*m_Style.m_pColor, true)) : ColorRGBA(1.0f, 1.0f, 1.0f);
+	Color.a *= Params.m_EntityOverlayVal / 100.0f;
+	return Color;
+}
+
+void CRenderLayerEntityBase::InitTileData()
+{
+	m_pTiles = m_Style.m_pTiles ? m_Style.m_pTiles.get() : GetData<CTile>();
+}
+
+void CRenderLayerEntityBase::Init()
+{
+	// Game layers have their own Init and retain the tiles for hookthrough updates.
+	UploadTileData(m_VisualTiles, 0, false);
+	if(m_VisualTiles)
+	{
+		m_pTiles = nullptr;
+		m_Style.m_pTiles.reset();
+	}
+}
+
 bool CRenderLayerEntityBase::DoRender(const CRenderLayerParams &Params)
 {
 	// skip rendering if we render background force or full design
@@ -1506,6 +1529,8 @@ bool CRenderLayerEntityBase::DoRender(const CRenderLayerParams &Params)
 
 IGraphics::CTextureHandle CRenderLayerEntityBase::GetTexture() const
 {
+	if(m_Style.m_Texture.IsValid())
+		return m_Style.m_Texture;
 	return m_pMapImages->GetEntities(MAP_IMAGE_ENTITY_LAYER_TYPE_ALL_EXCEPT_SWITCH);
 }
 
@@ -1520,6 +1545,42 @@ void CRenderLayerEntityGame::Init()
 	RebuildTileData();
 }
 
+std::vector<uint8_t> CRenderLayerEntityGame::HookthroughMask(IMap *pMap, const CMapItemLayerTilemap &Game, const CMapItemLayerTilemap *pFrontLayer, const CTile *pTiles)
+{
+	std::vector<uint8_t> vMask;
+	const int Width = Game.m_Width;
+	const int Height = Game.m_Height;
+	const CTile *pFront = pFrontLayer ? static_cast<CTile *>(pMap->GetData(pFrontLayer->m_Front)) : nullptr;
+	const size_t FrontTileCount = pFrontLayer ? (size_t)pFrontLayer->m_Width * pFrontLayer->m_Height : 0;
+	auto FrontIndex = [&](size_t Pos) -> int {
+		return pFront && Pos < FrontTileCount ? pFront[Pos].m_Index : static_cast<int>(TILE_AIR);
+	};
+	// Old hookthrough uses a marker next to the wall in either layer.
+	auto HasMarker = [&](size_t Pos) {
+		return pTiles[Pos].m_Index == TILE_THROUGH || FrontIndex(Pos) == TILE_THROUGH;
+	};
+	for(int y = 0; y < Height; ++y)
+	{
+		for(int x = 0; x < Width; ++x)
+		{
+			const size_t Index = (size_t)y * Width + x;
+			if(pTiles[Index].m_Index != TILE_SOLID && pTiles[Index].m_Index != TILE_NOHOOK)
+				continue;
+
+			const int Front = FrontIndex(Index);
+			if(Front == TILE_THROUGH_CUT || Front == TILE_THROUGH_ALL || Front == TILE_THROUGH_DIR ||
+				(x > 0 && HasMarker(Index - 1)) || (x + 1 < Width && HasMarker(Index + 1)) ||
+				(y > 0 && HasMarker(Index - Width)) || (y + 1 < Height && HasMarker(Index + Width)))
+			{
+				if(vMask.empty())
+					vMask.resize((size_t)Width * Height);
+				vMask[Index] = 1;
+			}
+		}
+	}
+	return vMask;
+}
+
 void CRenderLayerEntityGame::RebuildTileData()
 {
 	Unload();
@@ -1527,40 +1588,7 @@ void CRenderLayerEntityGame::RebuildTileData()
 	const int Width = m_pLayerTilemap->m_Width;
 	const int Height = m_pLayerTilemap->m_Height;
 	if(m_HookthroughEnabled)
-	{
-		const CTile *pFront = m_pFrontLayer ? static_cast<CTile *>(m_pMap->GetData(m_pFrontLayer->m_Front)) : nullptr;
-		const size_t FrontTileCount = m_pFrontLayer ? (size_t)m_pFrontLayer->m_Width * m_pFrontLayer->m_Height : 0;
-		for(int y = 0; y < Height; ++y)
-		{
-			for(int x = 0; x < Width; ++x)
-			{
-				const size_t Index = (size_t)y * Width + x;
-				if(m_pTiles[Index].m_Index != TILE_SOLID && m_pTiles[Index].m_Index != TILE_NOHOOK)
-					continue;
-
-				const int FrontIndex = pFront && Index < FrontTileCount ? pFront[Index].m_Index : static_cast<int>(TILE_AIR);
-				bool Hookthrough = FrontIndex == TILE_THROUGH_CUT || FrontIndex == TILE_THROUGH_ALL || FrontIndex == TILE_THROUGH_DIR;
-				// Old hookthrough uses a marker next to the wall, in either game or front.
-				for(const ivec2 Offset : {ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1)})
-				{
-					if(Hookthrough)
-						break;
-					const int NeighborX = x + Offset.x;
-					const int NeighborY = y + Offset.y;
-					if(NeighborX < 0 || NeighborX >= Width || NeighborY < 0 || NeighborY >= Height)
-						continue;
-					const size_t Neighbor = (size_t)NeighborY * Width + NeighborX;
-					Hookthrough = m_pTiles[Neighbor].m_Index == TILE_THROUGH || (pFront && Neighbor < FrontTileCount && pFront[Neighbor].m_Index == TILE_THROUGH);
-				}
-				if(Hookthrough)
-				{
-					if(m_vHookthroughMask.empty())
-						m_vHookthroughMask.resize((size_t)Width * Height);
-					m_vHookthroughMask[Index] = 1;
-				}
-			}
-		}
-	}
+		m_vHookthroughMask = HookthroughMask(m_pMap, *m_pLayerTilemap, m_pFrontLayer, m_pTiles);
 	UploadTileData(m_VisualTiles, 0, false, true);
 	if(!m_vHookthroughMask.empty())
 	{
@@ -1679,13 +1707,18 @@ bool CRenderLayerEntityTele::IsValid() const
 void CRenderLayerEntityTele::Init()
 {
 	InitCallback();
-	UploadTileData(m_VisualTiles, 0, false);
+	const bool Custom = m_pTiles != nullptr;
+	CRenderLayerEntityBase::Init();
 	UploadTileData(m_VisualTeleNumbers, 1, false);
+	// Numbers can extend beyond the remaining stock symbols, even when none are left.
+	if(Custom)
+		m_LayerClip = CClipRegion(0.0f, 0.0f, m_pLayerTilemap->m_Width * 32.0f, m_pLayerTilemap->m_Height * 32.0f);
 }
 
 void CRenderLayerEntityTele::InitTileData()
 {
 	m_pTeleTiles = GetData<CTeleTile>();
+	m_pTiles = m_Style.m_pTiles.get();
 }
 
 void CRenderLayerEntityTele::Unload()
@@ -1710,13 +1743,19 @@ void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(const ColorRGBA &Colo
 
 void CRenderLayerEntityTele::RenderTileLayerNoTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
-	RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, Params.m_RenderTileBorder);
+	if(m_pTiles)
+		CRenderLayerTile::RenderTileLayerNoTileBuffer(Color, Params);
+	else
+		RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, Params.m_RenderTileBorder);
 	int OverlayRenderFlags = (Params.m_RenderText ? OVERLAYRENDERFLAG_TEXT : 0) | (Params.m_RenderInvalidTiles ? OVERLAYRENDERFLAG_EDITOR : 0);
 	RenderMap()->RenderTeleOverlay(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, OverlayRenderFlags, Color.a);
 }
 
 void CRenderLayerEntityTele::GetTileData(unsigned char *pIndex, unsigned char *pFlags, int *pAngleRotate, unsigned int x, unsigned int y, int CurOverlay) const
 {
+	// The automapper can replace the symbols, but numbers always come from the map.
+	if(m_pTiles && CurOverlay == 0)
+		return CRenderLayerTile::GetTileData(pIndex, pFlags, pAngleRotate, x, y, CurOverlay);
 	*pIndex = m_pTeleTiles[y * m_pLayerTilemap->m_Width + x].m_Type;
 	*pFlags = 0;
 	if(CurOverlay == 1)

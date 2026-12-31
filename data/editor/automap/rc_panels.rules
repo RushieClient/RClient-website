@@ -1,0 +1,762 @@
+[Long panels]
+# Choose the outer edges first, then the inside corners between connected sides.
+Index 1
+
+Index 2
+Pos 1 -1 EMPTY
+
+Index 3
+Pos 1 1 EMPTY
+
+Index 4
+Pos -1 1 EMPTY
+
+Index 5
+Pos -1 -1 EMPTY
+
+Index 6
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 7
+Pos 1 -1 EMPTY
+Pos -1 1 EMPTY
+
+Index 8
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 9
+Pos 1 -1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 10
+Pos 1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 11
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 12
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 13
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 14
+Pos 1 -1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 15
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 16
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 17
+Pos 0 -1 EMPTY
+
+Index 18
+Pos 1 0 EMPTY
+
+Index 19
+Pos 0 1 EMPTY
+
+Index 20
+Pos -1 0 EMPTY
+
+Index 21
+Pos 0 1 EMPTY
+Pos 1 -1 EMPTY
+
+Index 22
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+
+Index 23
+Pos 0 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 24
+Pos -1 0 EMPTY
+Pos 1 1 EMPTY
+
+Index 25
+Pos 0 -1 EMPTY
+Pos -1 1 EMPTY
+
+Index 26
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+
+Index 27
+Pos 1 0 EMPTY
+Pos -1 -1 EMPTY
+
+Index 28
+Pos 0 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 29
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 30
+Pos 0 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 31
+Pos 0 1 EMPTY
+Pos 1 -1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 32
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 33
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+
+Index 34
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+
+Index 35
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 36
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+
+Index 37
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 38
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 39
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+
+Index 40
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+Pos 1 1 EMPTY
+
+Index 41
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+
+Index 42
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 43
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 44
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 45
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 46
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 47
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+[Smoked glass]
+# Only exposed sides get a rim. Adjacent tiles share a continuous fill.
+Index 48
+
+Index 49
+Pos 0 -1 EMPTY
+
+Index 50
+Pos 1 0 EMPTY
+
+Index 51
+Pos 0 1 EMPTY
+
+Index 52
+Pos -1 0 EMPTY
+
+Index 53
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+
+Index 54
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 55
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 56
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+
+Index 57
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+
+Index 58
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 59
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 60
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 61
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 62
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 63
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+[Aurora freeze]
+# Freeze against a wall stays flat. Only the exposed edges catch light.
+NoLayerCopy
+Index 0
+
+Index 255
+Pos 0 0 INDEX 1 OR 3
+
+Index 64
+Pos 0 0 INDEX 9
+
+NewRun
+Index 65
+Pos 1 -1 EMPTY
+
+Index 66
+Pos 1 1 EMPTY
+
+Index 67
+Pos -1 1 EMPTY
+
+Index 68
+Pos -1 -1 EMPTY
+
+Index 69
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 70
+Pos 1 -1 EMPTY
+Pos -1 1 EMPTY
+
+Index 71
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 72
+Pos 1 -1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 73
+Pos 1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 74
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 75
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 76
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 77
+Pos 1 -1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 78
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 79
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 80
+Pos 0 -1 EMPTY
+
+Index 81
+Pos 1 0 EMPTY
+
+Index 82
+Pos 0 1 EMPTY
+
+Index 83
+Pos -1 0 EMPTY
+
+Index 84
+Pos 0 1 EMPTY
+Pos 1 -1 EMPTY
+
+Index 85
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+
+Index 86
+Pos 0 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 87
+Pos -1 0 EMPTY
+Pos 1 1 EMPTY
+
+Index 88
+Pos 0 -1 EMPTY
+Pos -1 1 EMPTY
+
+Index 89
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+
+Index 90
+Pos 1 0 EMPTY
+Pos -1 -1 EMPTY
+
+Index 91
+Pos 0 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 92
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+Pos 1 1 EMPTY
+
+Index 93
+Pos 0 -1 EMPTY
+Pos 1 1 EMPTY
+Pos -1 1 EMPTY
+
+Index 94
+Pos 0 1 EMPTY
+Pos 1 -1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 95
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 96
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+
+Index 97
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+
+Index 98
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 99
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+
+Index 100
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 101
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 102
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+Pos 1 -1 EMPTY
+
+Index 103
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+Pos 1 1 EMPTY
+
+Index 104
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 1 EMPTY
+
+Index 105
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 -1 EMPTY
+
+Index 106
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 107
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 108
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 109
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 110
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 0
+Pos 0 0 INDEX 255
+
+# Occasional flecks on straight edges and deep ice.
+NewRun
+
+Index 112
+Pos 0 0 INDEX 64
+Random 13
+
+Index 113
+Pos 0 0 INDEX 80
+Random 7
+
+Index 114
+Pos 0 0 INDEX 81
+Random 7
+
+Index 115
+Pos 0 0 INDEX 82
+Random 7
+
+Index 116
+Pos 0 0 INDEX 83
+Random 7
+
+Index 117
+Pos 0 0 INDEX 97
+Random 7
+
+Index 118
+Pos 0 0 INDEX 100
+Random 7
+
+[Opal blocks]
+# Align big slabs on a three-tile grid and fit smaller stones into the gaps.
+Index 128
+
+NewRun
+NoLayerCopy
+Index 136
+Modulo 3 3 0 0
+Random 55%
+Pos 0 1 INDEX 128
+Pos 0 2 INDEX 128
+Pos 1 0 INDEX 128
+Pos 1 1 INDEX 128
+Pos 1 2 INDEX 128
+Pos 2 0 INDEX 128
+Pos 2 1 INDEX 128
+Pos 2 2 INDEX 128
+
+Index 137
+Pos -1 0 INDEX 136
+
+Index 138
+Pos -2 0 INDEX 136
+
+Index 139
+Pos 0 -1 INDEX 136
+
+Index 140
+Pos -1 -1 INDEX 136
+
+Index 141
+Pos -2 -1 INDEX 136
+
+Index 142
+Pos 0 -2 INDEX 136
+
+Index 143
+Pos -1 -2 INDEX 136
+
+Index 144
+Pos -2 -2 INDEX 136
+
+NewRun
+NoLayerCopy
+Index 132
+Random 85%
+Pos 0 0 INDEX 128
+Pos 1 0 INDEX 128
+Pos 0 1 INDEX 128
+Pos 1 1 INDEX 128
+Pos -1 0 NOTINDEX 132 OR 134
+Pos 0 -1 NOTINDEX 132 OR 133
+Pos 1 -1 NOTINDEX 132
+
+Index 133
+Pos -1 0 INDEX 132
+
+Index 134
+Pos 0 -1 INDEX 132
+
+Index 135
+Pos 0 -1 INDEX 133
+
+NewRun
+
+Index 129
+Pos 0 0 INDEX 128
+Random 2
+
+Index 130
+Pos 0 0 INDEX 128
+Random 3
+
+Index 131
+Pos 0 0 INDEX 128
+Random 4
+
+[Hookthrough - Mesh]
+Index 145
+
+[Hookthrough - Lattice]
+Index 146
+
+[Unfreeze - Sun]
+# Connect the strip and keep icons on the ends and every fourth cell.
+
+Index 160
+
+Index 161
+Pos 0 -1 EMPTY
+
+Index 162
+Pos 1 0 EMPTY
+
+Index 163
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+
+Index 164
+Pos 0 1 EMPTY
+
+Index 165
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+
+Index 166
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 167
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+
+Index 168
+Pos -1 0 EMPTY
+
+Index 169
+Pos 0 -1 EMPTY
+Pos -1 0 EMPTY
+
+Index 170
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 171
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos -1 0 EMPTY
+
+Index 172
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 173
+Pos 0 -1 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 174
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+Index 175
+Pos 0 -1 EMPTY
+Pos 1 0 EMPTY
+Pos 0 1 EMPTY
+Pos -1 0 EMPTY
+
+NewRun
+
+Index 147
+Pos 0 0 INDEX 165
+Modulo 4 1 1 0
+Modulo 4 1 2 0
+Modulo 4 1 3 0
+
+Index 148
+Pos 0 0 INDEX 170
+Modulo 1 4 0 1
+Modulo 1 4 0 2
+Modulo 1 4 0 3
+
+Index 149
+Pos 0 0 INDEX 160
+Random 86%
+
+Index 147
+Pos 0 0 INDEX 165
+Pos -1 0 INDEX 173
+
+Index 147
+Pos 0 0 INDEX 165
+Pos 1 0 INDEX 167
+
+Index 150
+Pos 0 0 INDEX 167
+Pos -1 0 INDEX 173
+
+Index 148
+Pos 0 0 INDEX 170
+Pos 0 -1 INDEX 171
+
+Index 148
+Pos 0 0 INDEX 170
+Pos 0 1 INDEX 174
+
+Index 151
+Pos 0 0 INDEX 174
+Pos 0 -1 INDEX 171
+
+[Deep freeze]
+Index 176
+
+[Deep unfreeze]
+Index 177
+
+[Live freeze]
+Index 178
+
+[Live unfreeze]
+Index 179
+
+[Death]
+Index 180
+
+[Reef stone]
+# Lay short horizontal courses, then fill narrow verticals.
+Index 192
+
+NewRun
+NoLayerCopy
+Index 194
+Pos -1 0 INDEX 193
+
+Index 196
+Pos -1 0 INDEX 195
+
+Index 197
+Pos -2 0 INDEX 195
+
+Index 195
+Pos 0 0 INDEX 192
+Pos 1 0 INDEX 192
+Pos 2 0 INDEX 192
+Random 65%
+
+Index 193
+Pos 0 0 INDEX 192
+Pos 1 0 INDEX 192
+Random 80%
+
+NewRun
+NoLayerCopy
+Index 199
+Pos 0 -1 INDEX 198
+
+Index 201
+Pos 0 -1 INDEX 200
+
+Index 202
+Pos 0 -2 INDEX 200
+
+Index 200
+Pos 0 0 INDEX 192
+Pos 0 1 INDEX 192
+Pos 0 2 INDEX 192
+Random 65%
+
+Index 198
+Pos 0 0 INDEX 192
+Pos 0 1 INDEX 192
+Random 80%

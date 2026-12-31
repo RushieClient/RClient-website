@@ -16,7 +16,7 @@ void CMapRenderer::Clear()
 	m_vpRenderLayers.clear();
 }
 
-void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering)
+void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImages, const IEnvelopeEval *pEnvelopeEval, std::optional<FCallbackMapRendererInit> CallbackMapRendererInitOptional, bool TileAndQuadBuffering, const FCallbackEntityStyle &EntityStyle)
 {
 	Clear();
 
@@ -125,6 +125,19 @@ void CMapRenderer::Load(ERenderType Type, CLayers *pLayers, IMapImages *pMapImag
 					break;
 				default:
 					dbg_assert_failed("Unknown LayerType %d", LayerType);
+				}
+
+				if(EntityStyle && (LayerType == LAYER_GAME || LayerType == LAYER_FRONT || LayerType == LAYER_TELE))
+				{
+					std::optional<FCallbackLayerInit> NoCallback;
+					for(auto &Style : EntityStyle(static_cast<CRenderLayerEntityBase &>(*pRenderLayer), *pTileLayer))
+					{
+						auto pStyle = std::make_unique<CRenderLayerEntityBase>(GroupId, LayerId, pLayer->m_Flags, pTileLayer);
+						pStyle->SetRenderTiles(std::move(Style));
+						pStyle->OnInit(Graphics(), TextRender(), RenderMap(), pEnvelopeManager, pLayers->Map(), pMapImages, NoCallback, TileAndQuadBuffering);
+						pStyle->Init();
+						m_vpRenderLayers.push_back(std::move(pStyle));
+					}
 				}
 			}
 			else if(pLayer->m_Type == LAYERTYPE_QUADS)

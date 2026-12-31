@@ -19,6 +19,7 @@ using offset_ptr32 = unsigned int;
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class CMapLayers;
@@ -284,23 +285,37 @@ private:
 	IGraphics::CTextureHandle m_TextureHandle;
 };
 
+class CEntityLayer
+{
+public:
+	std::unique_ptr<CTile[]> m_pTiles;
+	IGraphics::CTextureHandle m_Texture = {};
+	const unsigned *m_pColor = nullptr;
+};
+
 class CRenderLayerEntityBase : public CRenderLayerTile
 {
 public:
 	CRenderLayerEntityBase(int GroupId, int LayerId, int Flags, const CMapItemLayerTilemap *pLayerTilemap);
 	~CRenderLayerEntityBase() override = default;
+	void SetRenderTiles(CEntityLayer Style) { m_Style = std::move(Style); }
+	void Init() override;
 	bool DoRender(const CRenderLayerParams &Params) override;
 
 protected:
-	ColorRGBA GetRenderColor(const CRenderLayerParams &Params) const override { return ColorRGBA(1.0f, 1.0f, 1.0f, Params.m_EntityOverlayVal / 100.0f); }
+	ColorRGBA GetRenderColor(const CRenderLayerParams &Params) const override;
 	IGraphics::CTextureHandle GetTexture() const override;
 	bool IsDesignLayer() const override { return false; }
+	void InitTileData() override;
+
+	CEntityLayer m_Style;
 };
 
 class CRenderLayerEntityGame final : public CRenderLayerEntityBase
 {
 public:
 	CRenderLayerEntityGame(int GroupId, int LayerId, int Flags, const CMapItemLayerTilemap *pLayerTilemap, const CMapItemLayerTilemap *pFrontLayer);
+	static std::vector<uint8_t> HookthroughMask(IMap *pMap, const CMapItemLayerTilemap &Game, const CMapItemLayerTilemap *pFrontLayer, const CTile *pTiles);
 	void Init() override;
 	void Render(const CRenderLayerParams &Params) override;
 	void Unload() override;

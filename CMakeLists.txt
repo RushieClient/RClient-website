@@ -1708,6 +1708,7 @@ set(EXPECTED_DATA
   editor/automap/grass_main.rules
   editor/automap/jungle_main.rules
   editor/automap/jungle_midground.rules
+  editor/automap/rc_panels.rules
   editor/automap/round_tiles.rules
   editor/automap/water.rules
   editor/automap/winter_main.rules
@@ -1833,6 +1834,7 @@ set(EXPECTED_DATA
   mapres/mixed_tiles.png
   mapres/moon.png
   mapres/mountains.png
+  mapres/rc_panels.png
   mapres/round_tiles.png
   mapres/snow.png
   mapres/snow_mountain.png
@@ -2972,6 +2974,7 @@ if(CLIENT)
     components/rclient/adminpanel.h
     components/rclient/edgehelper.cpp
     components/rclient/edgehelper.h
+    components/rclient/entity_styles.cpp
     components/rclient/external/ddnet-custom-clients/custom_clients_ids.h
     components/rclient/external/miniaudio.h
     components/rclient/hud_editor.cpp
