@@ -1374,8 +1374,6 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcCustomClientsInScoreboard, RCLocalize("Show client type in scoreboard", "RClient"), &g_Config.m_RcCustomClientsInScoreboard, &Column, LineSize);
 	Column.HSplitTop(LineSize, &Button, &Column);
 	Ui()->DoScrollbarOption(&g_Config.m_RcCustomClientsInNameplatesSize, &g_Config.m_RcCustomClientsInNameplatesSize, &Button, RCLocalize("Icons size in nameplates", "RClient"), -50, 100, &CUi::ms_LinearScrollbarScale, 0);
-	Column.HSplitTop(LineSize, &Button, &Column);
-	Ui()->DoScrollbarOption(&g_Config.m_RcCustomClientsInScoreboardSize, &g_Config.m_RcCustomClientsInScoreboardSize, &Button, RCLocalize("Icons size in scoreboard", "RClient"), 0, 100, &CUi::ms_LinearScrollbarScale, 0);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcCustomClientsCollectClientTypeBestClient, RCLocalize("Detect BestClient users", "RClient"), &g_Config.m_RcCustomClientsCollectClientTypeBestClient, &Column, LineSize);
 
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
@@ -1526,7 +1524,7 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceEnable, RCLocalize("Enable voice chat", "RClient"), &g_Config.m_RcVoiceEnable, &Column, LineSize);
 	// Keep connection and player controls at the same position on every tab.
 	const float VoiceTabContentHeight = MarginSmall + std::max({
-		TabHeightCheckBox(8) + TabHeightRadioMenu(2) + TabHeightLine(2) + MarginSmall,
+		TabHeightCheckBox(9) + TabHeightRadioMenu(2) + TabHeightLine(2) + MarginSmall,
 		TabHeightLine(4) + TabHeightCheckBox(3) + TabHeightRadioMenu() + TabHeightKeyReader(),
 		TabHeightLine() + TabHeightKeyReader(2),
 		TabHeightLine(11) + TabHeightRadioMenu() + MarginSmall + 14.0f,
@@ -1635,6 +1633,7 @@ void CMenus::RenderSettingsRClientSettings(CUIRect MainView)
 			else if(SubTab == 1)
 			{
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcNamePlatesVoice, RCLocalize("Show voice headphones in nameplates", "RClient"), &g_Config.m_RcNamePlatesVoice, &Column, LineSize);
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcScoreboardVoice, RCLocalize("Show voice headphones in scoreboard", "RClient"), &g_Config.m_RcScoreboardVoice, &Column, LineSize);
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_RcVoiceIndicator, RCLocalize("Show voice indicator", "RClient"), &g_Config.m_RcVoiceIndicator, &Column, LineSize);
 				if(g_Config.m_RcVoiceIndicator)
 				{
@@ -2800,7 +2799,7 @@ void CMenus::RenderSettingsRClientFavoritesMaps(CUIRect MainView)
 	const bool CanChangeMap = HasSelection && Client()->State() == IClient::STATE_ONLINE;
 	const std::string MapCommand = HasSelection ? "/map " + pSelectedMap->m_MapName : "";
 	if(DoButton_Menu(&s_MapButton, RCLocalize("Switch Map"), CanChangeMap ? 0 : -1, &Button))
-		GameClient()->m_Chat.SendChat(0, MapCommand.c_str(), true);
+		GameClient()->m_Chat.SendChat(0, MapCommand.c_str());
 	Details.HSplitTop(MarginSmall, nullptr, &Details);
 	Details.HSplitTop(24.0f, &Button, &Details);
 	if(DoButton_Menu(&s_CopyMapButton, RCLocalize("Copy Map"), HasSelection ? 0 : -1, &Button))

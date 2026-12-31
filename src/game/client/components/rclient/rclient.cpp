@@ -243,10 +243,12 @@ void CRClient::OnConsoleInit()
 	Console()->Register("rc_test_function", "s[map]", CFGFLAG_CLIENT, ConRClientTestFunction, this, "Just for test, lazy to remove");
 	Console()->Register("rc_spec_cmd", "s[cmd]", CFGFLAG_CLIENT, ConSpecCommandFunc, this, "Use %plnick% %plid% for binds");
 	Console()->Register("rc_crash_client", "?s[yes]", CFGFLAG_CLIENT, ConCrashClientFunc, this, "Use %plnick% %plid% for binds");
-	Console()->Register("rc_say_notranslate", "r[message]", CFGFLAG_CLIENT, ConRcSayNoTranslate, this, "Say in chat");
 	Console()->Register("rc_send_my_pos", "", CFGFLAG_CLIENT, ConRcSendMyPos, this, "Sends your pos in chat");
 	Console()->Register("rc_add_favorite_map", "s[mapname] ?s[mappernick] ?s[community] ?i[timestamp]", CFGFLAG_CLIENT, ConAddFavoriteMap, this, "Add map in favorites");
 	Console()->Register("rc_remove_favorite_map", "s[mapname]", CFGFLAG_CLIENT, ConRemoveFavoriteMap, this, "Remove map from favorites");
+	Console()->Register("rc_highlight_chat_add", "s[playername]", CFGFLAG_CLIENT, ConHighlightPlayerAdd, this, "");
+	Console()->Register("rc_highlight_chat_remove", "s[playername]", CFGFLAG_CLIENT, ConHighlightPlayerRemove, this, "");
+	Console()->Register("rc_highlight_chat_list", "", CFGFLAG_CLIENT, ConHighlightPlayerList, this, "");
 	Console()->Chain("rc_message_filter_mode", ConchainResetCensorListCache, this);
 	Console()->Chain("rc_message_filter_multiply_change_word_on_full_match", ConchainResetCensorListCache, this);
 	Console()->Chain("rc_message_filter_word_on_full_match", ConchainResetCensorListCache, this);
@@ -347,6 +349,11 @@ void CRClient::ConfigSaveCallback(IConfigManager *pConfigManager, void *pUserDat
 	for(const SFavoritesMaps &MMap : pSelf->m_SFavoritesMaps)
 	{
 		str_format(aBuf, sizeof(aBuf), "rc_add_favorite_map \"%s\" \"%s\" \"%s\" %s", MMap.m_MapName.c_str(), MMap.m_MapperNickname.c_str(), MMap.m_Community.c_str(), std::to_string(MMap.m_FavoriteTime).c_str());
+		pConfigManager->WriteLine(aBuf, ConfigDomain::RCLIENT);
+	}
+	for(const std::string &i : pSelf->m_HighLightPlayersList)
+	{
+		str_format(aBuf, sizeof(aBuf), "rc_highlight_chat_add %s", i.c_str());
 		pConfigManager->WriteLine(aBuf, ConfigDomain::RCLIENT);
 	}
 }
@@ -1373,29 +1380,6 @@ const char *CRClient::FilterMessage(const char *Message, bool IsChat, int Client
 	return Message;
 }
 
-// Translated
-CRClient::CLineTranslate::CLineTranslate()
-{
-	m_aText[0] = '\0';
-	m_WorkId = -1;
-	m_JobIntVariable = -1;
-}
-
-void CRClient::DoTranslateWork(CTranslateResponse &TranslatedClass, CLineTranslate &LineForTranslate)
-{
-	if(TranslatedClass.m_Error)
-	{
-		FastPrint(GameClient(), "Translate", TranslatedClass.m_Text);
-		FastEcho(GameClient(), "Error, check console");
-		return;
-	}
-
-	if(LineForTranslate.m_WorkId == 0)
-	{
-		GameClient()->m_Chat.SendChat(LineForTranslate.m_JobIntVariable, TranslatedClass.m_Text, true);
-	}
-}
-
 // WarList
 bool CRClient::IsInWarlist(int ClientId, int Index)
 {
@@ -1853,9 +1837,11 @@ void CRClient::ChatCheckingMessages(CNetMsg_Sv_Chat *pMsg)
 	}
 }
 
-bool CRClient::AntiUnSpec()
+bool CRClient::ChatDoAntiUnSpec(const char *pLine)
 {
-	// true - return
+	if(str_comp(pLine, "/spec") != 0 && str_comp(pLine, "/pause") != 0)
+		return false;
+
 	const int LocalClientId = GameClient()->m_Snap.m_LocalClientId;
 	if(LocalClientId < 0)
 		return false;
@@ -2483,6 +2469,33 @@ void CRClient::ResetHighlightPlayer()
 	m_HighLightPlayersList.clear();
 }
 
+void CRClient::ConHighlightPlayerAdd(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CRClient *>(pUserData);
+	const char *pPlayerNickname = pResult->GetString(0);
+	pSelf->AddHighlightPlayer(pPlayerNickname);
+}
+
+void CRClient::ConHighlightPlayerRemove(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CRClient *>(pUserData);
+	const char *pPlayerNickname = pResult->GetString(0);
+	pSelf->RemoveHighlightPlayer(pPlayerNickname);
+}
+
+void CRClient::ConHighlightPlayerList(IConsole::IResult *pResult, void *pUserData)
+{
+	auto *pSelf = static_cast<CRClient *>(pUserData);
+	std::string AllWords;
+	for(size_t i = 0; i < pSelf->m_HighLightPlayersList.size(); i++)
+	{
+		if(i != 0)
+			AllWords.append(", ");
+		AllWords.append(pSelf->m_HighLightPlayersList[i]);
+	}
+	FastPrint(pSelf->GameClient(), "All players", "%s", AllWords.c_str());
+}
+
 // DuckDuckGo vqd parse
 void CRClient::ConchainCheckBackend(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData)
 {
@@ -2567,12 +2580,6 @@ CUIRect *CRClient::GetRealScreen()
 	return &m_RealScreen;
 }
 
-// Send without translate
-void CRClient::ConRcSayNoTranslate(IConsole::IResult *pResult, void *pUserData)
-{
-	((CRClient *)pUserData)->GameClient()->m_Chat.SendChat(0, pResult->GetString(0), true);
-}
-
 void CRClient::RcCrashClient()
 {
 	if(m_CrashClientConfirm)
@@ -2610,11 +2617,11 @@ void CRClient::RcSendMyPos()
 		{
 			str_format(aBuf, sizeof(aBuf), "My pos - X:%.2f Y:%.2f", GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_X / 32.0f, GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_Y / 32.0f);
 		}
-		GameClient()->m_Chat.SendChat(0, aBuf, true);
+		GameClient()->m_Chat.SendChat(0, aBuf);
 	}
 	else
 	{
-		GameClient()->m_Chat.SendChat(0, "Im in spec", true);
+		GameClient()->m_Chat.SendChat(0, "Im in spec");
 	}
 }
 
